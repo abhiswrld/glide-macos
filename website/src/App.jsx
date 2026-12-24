@@ -1,391 +1,352 @@
-import { useState, useRef, useEffect } from 'react'
-import { motion, useScroll, useTransform, useSpring } from 'framer-motion'
-import { Activity, Shield, Settings, BatteryCharging, Zap, Cpu } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { motion, useScroll, useTransform, useSpring, AnimatePresence } from 'framer-motion'
+import { ArrowUpRight, Plus } from 'lucide-react'
+import InteractivePopover from './components/InteractivePopover'
+import ChargeStory from './components/ChargeStory'
 import './index.css'
-import './Pricing.css'
 
-function AccordionItem({ question, answer }) {
-  const [isOpen, setIsOpen] = useState(false)
+const RELEASE_DMG_URL =
+  'https://github.com/abhiswrld/glide-macos/releases/latest/download/Glide.dmg'
+const CHECKOUT_BASE_URL =
+  'https://glide-macos.lemonsqueezy.com/checkout/buy/9b948b21-96f0-4588-b654-a7ebcc904d9b'
+
+const SHOWCASE_TABS = [
+  {
+    id: 'limit',
+    label: 'Charge Limit',
+    line: 'Cap charging anywhere from 60% to 100%. Works on macOS Sequoia, Tahoe, and macOS 27.',
+    images: ['/shot1-stats.png', '/shot2-limit.png'],
+  },
+  {
+    id: 'protection',
+    label: 'Protection',
+    line: 'Pause charging when things get hot, sail between two limits, discharge on AC, or calibrate.',
+    images: ['/shot3-features.png'],
+  },
+  {
+    id: 'history',
+    label: 'History',
+    line: 'Watch charge levels over the last 2–12 hours alongside cycle count, temperature, and health.',
+    images: ['/shot5-chart.png', '/shot4-health.png'],
+  },
+]
+
+const FAQS = [
+  {
+    q: 'Which Macs and macOS versions work?',
+    a: 'macOS 15 Sequoia, macOS 26 Tahoe, and macOS 27 on Apple Silicon (and supported Intel Macs).',
+  },
+  {
+    q: 'Does it work while my Mac sleeps?',
+    a: 'Yes. Limits stay active through sleep and automatically reconcile when your Mac wakes up.',
+  },
+  {
+    q: 'Why does it ask for my password once?',
+    a: 'Glide installs a tiny background helper so it can safely manage charging hardware while keeping the menu bar app lightweight.',
+  },
+  {
+    q: 'Why isn’t it on the Mac App Store?',
+    a: 'Mac App Store sandboxing blocks hardware battery controls. Direct download is the only way it can work.',
+  },
+]
+
+export default function App() {
+  const [remainingFree, setRemainingFree] = useState(250)
+  const [activeShowcase, setActiveShowcase] = useState('limit')
+  const [openFaq, setOpenFaq] = useState(-1)
+
+  const heroRef = useRef(null)
+  const { scrollYProgress: pageProgress } = useScroll()
+  const scaleX = useSpring(pageProgress, { stiffness: 130, damping: 28, restDelta: 0.001 })
+
+  const { scrollYProgress: heroScroll } = useScroll({
+    target: heroRef,
+    offset: ['start start', 'end start'],
+  })
+  const demoY = useTransform(heroScroll, [0, 1], [0, -56])
+  const copyY = useTransform(heroScroll, [0, 1], [0, 36])
+
+  const finaleRef = useRef(null)
+  const { scrollYProgress: finaleScroll } = useScroll({
+    target: finaleRef,
+    offset: ['start end', 'end end'],
+  })
+  const wordmarkY = useTransform(finaleScroll, [0, 1], [48, 0])
+
+  useEffect(() => {
+    fetch('/api/counter')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d && typeof d.remaining === 'number') setRemainingFree(d.remaining)
+      })
+      .catch(() => {})
+  }, [])
+
+  const checkoutUrl = `${CHECKOUT_BASE_URL}${
+    remainingFree > 0 ? '?checkout[discount_code]=EARLYBIRD' : ''
+  }`
+
+  const showcase = SHOWCASE_TABS.find((t) => t.id === activeShowcase) ?? SHOWCASE_TABS[0]
 
   return (
-    <div className="accordion-item">
-      <button className={`accordion-header ${isOpen ? 'active' : ''}`} onClick={() => setIsOpen(!isOpen)}>
-        {question}
-        <span className="accordion-icon">+</span>
-      </button>
-      <div className="accordion-content">
-        <p>{answer}</p>
-      </div>
+    <div className="site">
+      <div className="grain" aria-hidden="true" />
+      <motion.div className="scroll-rail" style={{ scaleX }} aria-hidden="true" />
+
+      {/* Topbar */}
+      <header className="topbar">
+        <a href="#" className="topbar-brand">
+          <img src="/app-icon.png" alt="Glide" className="topbar-icon" />
+          Glide
+        </a>
+        <nav className="topbar-nav" aria-label="Primary">
+          <a href="#features">Features</a>
+          <a href="#pricing">Pricing</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+        <a href={RELEASE_DMG_URL} className="topbar-cta">
+          Download
+          <ArrowUpRight size={14} strokeWidth={1.8} />
+        </a>
+      </header>
+
+      <main>
+        {/* Hero */}
+        <section ref={heroRef} className="hero">
+          <div className="container hero-layout">
+            <motion.div
+              className="hero-text"
+              style={{ y: copyY }}
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.7, ease: [0.19, 1, 0.22, 1] }}
+            >
+              <h1 className="hero-headline">
+                Battery care
+                <br />
+                for <em>Mac.</em>
+              </h1>
+
+              <p className="hero-lead">
+                Limit charging, pause when it gets hot, and track real battery health from your
+                menu bar.
+              </p>
+
+              <div className="hero-actions">
+                <a href={RELEASE_DMG_URL} className="cta-pill light">
+                  Download Free
+                  <ArrowUpRight size={15} strokeWidth={2} />
+                </a>
+                <a href="#pricing" className="cta-pill outline">
+                  Pro — $5 once
+                </a>
+              </div>
+
+              <div className="hero-meta">macOS 15, 26 &amp; 27 · Apple Silicon &amp; Intel</div>
+            </motion.div>
+
+            <motion.div
+              className="hero-object"
+              style={{ y: demoY }}
+              initial={{ opacity: 0, y: 28 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.85, delay: 0.08, ease: [0.19, 1, 0.22, 1] }}
+            >
+              <InteractivePopover />
+            </motion.div>
+          </div>
+        </section>
+
+        {/* Interactive Charge Curve */}
+        <ChargeStory />
+
+        {/* Interactive Screenshot Switcher */}
+        <section id="features" className="showcase-section">
+          <div className="container">
+            <div className="showcase-head">
+              <h2>Inside the app.</h2>
+              <div className="showcase-tabs" role="tablist" aria-label="App views">
+                {SHOWCASE_TABS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeShowcase === t.id}
+                    className={activeShowcase === t.id ? 'active' : ''}
+                    onClick={() => setActiveShowcase(t.id)}
+                  >
+                    {activeShowcase === t.id && (
+                      <motion.span
+                        layoutId="showcasePill"
+                        className="showcase-pill-bg"
+                        transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+                      />
+                    )}
+                    <span className="showcase-tab-text">{t.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="showcase-stage">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={showcase.id}
+                  initial={{ opacity: 0, y: 14, scale: 0.985 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -10, scale: 0.985 }}
+                  transition={{ duration: 0.28, ease: [0.19, 1, 0.22, 1] }}
+                  className={`showcase-shots ${showcase.images.length === 1 ? 'single' : 'pair'}`}
+                >
+                  {showcase.images.map((src) => (
+                    <div key={src} className="shot-pedestal">
+                      <img src={src} alt={`Glide ${showcase.label}`} loading="lazy" />
+                    </div>
+                  ))}
+                </motion.div>
+              </AnimatePresence>
+
+              <AnimatePresence mode="wait">
+                <motion.p
+                  key={showcase.id}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2 }}
+                  className="showcase-line"
+                >
+                  {showcase.line}
+                </motion.p>
+              </AnimatePresence>
+            </div>
+          </div>
+        </section>
+
+        {/* Pricing */}
+        <section id="pricing" className="pricing-section">
+          <div className="container">
+            <h2 className="section-heading">Pricing.</h2>
+
+            <div className="price-split">
+              <div className="price-col">
+                <div className="price-head">
+                  <span className="tier-name">Free</span>
+                  <span className="price-num tabular">$0</span>
+                </div>
+                <ul className="price-items">
+                  <li>Charge limits (60%–100%)</li>
+                  <li>Live battery stats &amp; wattage</li>
+                  <li>History charts</li>
+                  <li>Open source on GitHub</li>
+                </ul>
+                <div className="price-action">
+                  <a href={RELEASE_DMG_URL} className="cta-pill outline">
+                    Download Free
+                    <ArrowUpRight size={15} />
+                  </a>
+                </div>
+              </div>
+
+              <div className="price-col pro">
+                <div className="price-head">
+                  <span className="tier-name green">Pro · One-time</span>
+                  <span className="price-num tabular">$5</span>
+                </div>
+                <ul className="price-items">
+                  <li>Everything in Free</li>
+                  <li>Sailing Mode &amp; Heat Protection</li>
+                  <li>Smart Charging Schedule</li>
+                  <li>Force Discharge &amp; Calibration</li>
+                  <li>Custom menu bar icons &amp; MagSafe LED</li>
+                </ul>
+                <div className="price-action">
+                  <a
+                    href={checkoutUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="cta-pill light"
+                  >
+                    Get Glide Pro
+                    <ArrowUpRight size={15} />
+                  </a>
+                  {remainingFree > 0 && (
+                    <p className="promo-line tabular">
+                      {remainingFree} free early copies left · code <strong>EARLYBIRD</strong>
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* FAQ */}
+        <section id="faq" className="faq-section">
+          <div className="container">
+            <h2 className="section-heading">FAQ.</h2>
+
+            <div className="faq-rows">
+              {FAQS.map((item, i) => {
+                const open = openFaq === i
+                return (
+                  <div key={item.q} className="faq-row">
+                    <button
+                      type="button"
+                      className="faq-btn"
+                      onClick={() => setOpenFaq(open ? -1 : i)}
+                      aria-expanded={open}
+                    >
+                      <span className="faq-q">{item.q}</span>
+                      <Plus
+                        size={18}
+                        strokeWidth={1.6}
+                        className={`faq-plus ${open ? 'open' : ''}`}
+                      />
+                    </button>
+                    <AnimatePresence initial={false}>
+                      {open && (
+                        <motion.div
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: 'auto', opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={{ duration: 0.24, ease: [0.19, 1, 0.22, 1] }}
+                          style={{ overflow: 'hidden' }}
+                        >
+                          <p className="faq-a">{item.a}</p>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* Footer */}
+      <footer ref={finaleRef} className="finale">
+        <div className="container">
+          <div className="finale-links">
+            <a href={RELEASE_DMG_URL}>Download</a>
+            <a href="https://github.com/abhiswrld/glide-macos" target="_blank" rel="noreferrer">
+              GitHub
+            </a>
+            <a
+              href="https://github.com/abhiswrld/glide-macos/releases"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Releases
+            </a>
+            <a href="mailto:hello@glide-macos.app">hello@glide-macos.app</a>
+          </div>
+
+          <motion.div className="finale-wordmark" style={{ y: wordmarkY }} aria-hidden="true">
+            Glide
+          </motion.div>
+        </div>
+      </footer>
     </div>
   )
 }
-
-function App() {
-  const [remainingFree, setRemainingFree] = useState(250)
-  const scrollRef = useRef(null)
-
-  useEffect(() => {
-    // Fetch live discount usage count
-    fetch('/api/counter')
-      .then(res => res.json())
-      .then(data => {
-        if (data && typeof data.remaining === 'number') {
-          setRemainingFree(data.remaining)
-        }
-      })
-      .catch(err => console.error("Failed to fetch live counter", err))
-  }, [])
-
-  const { scrollYProgress: globalScroll } = useScroll()
-  const stickyRef = useRef(null)
-
-  // Make the mockup look like it's attached to the menu bar and sliding in slightly
-  const mockupY = useTransform(globalScroll, [0, 0.2], [0, -50])
-  const mockupScale = useTransform(globalScroll, [0, 0.2], [1, 0.95])
-  const mockupScaleSpring = useSpring(mockupScale, { damping: 25, stiffness: 120 })
-
-  // --- Sticky Section Animations (5 Steps) ---
-  const { scrollYProgress: stickyScroll } = useScroll({
-    target: stickyRef,
-    offset: ["start start", "end end"]
-  })
-
-  // Text Blocks (5 blocks)
-  // Set all resting Y positions to "-50%" combined with top: 50% in CSS for flawless dynamic centering
-  // Box 1
-  const text1Opacity = useTransform(stickyScroll, [0, 0.05, 0.15, 0.2], [0, 1, 1, 0])
-  const text1Y = useTransform(stickyScroll, [0, 0.05, 0.15, 0.2], ["50%", "-50%", "-50%", "-150%"])
-
-  // Box 2
-  const text2Opacity = useTransform(stickyScroll, [0.2, 0.25, 0.35, 0.4], [0, 1, 1, 0])
-  const text2Y = useTransform(stickyScroll, [0.2, 0.25, 0.35, 0.4], ["50%", "-50%", "-50%", "-150%"])
-
-  // Box 3
-  const text3Opacity = useTransform(stickyScroll, [0.4, 0.45, 0.55, 0.6], [0, 1, 1, 0])
-  const text3Y = useTransform(stickyScroll, [0.4, 0.45, 0.55, 0.6], ["50%", "-50%", "-50%", "-150%"])
-
-  // Box 4
-  const text4Opacity = useTransform(stickyScroll, [0.6, 0.65, 0.75, 0.8], [0, 1, 1, 0])
-  const text4Y = useTransform(stickyScroll, [0.6, 0.65, 0.75, 0.8], ["50%", "-50%", "-50%", "-150%"])
-
-  // Final block (lower than box 4, lines up with Mac)
-  // Explicitly map opacity to 1 at the end to ensure it absolutely does not fade out
-  const text5Opacity = useTransform(stickyScroll, [0.8, 0.85, 1], [0, 1, 1])
-  // Zero compromises perfectly settles at 95, relative to 25% top
-  const text5Y = useTransform(stickyScroll, [0.8, 0.85, 0.9, 0.95, 1], [250, 95, 95, 95, 95])
-
-  // The grand finale text fades in at the very end, AFTER the Macbook is done scaling
-  const finalSubtitleOpacity = useTransform(stickyScroll, [0.95, 1], [0, 1])
-  const finalSubtitleY = useTransform(stickyScroll, [0.95, 1], [30, 0])
-
-  // MacBook Lid Animation: Starts almost completely closed (-88deg) so you see just a tiny sliver, opens to 0deg
-  const macbookLidAngle = useTransform(stickyScroll, [0, 1], [-85.5, 0])
-
-  // Scale the entire MacBook up before the final text appears
-  const macbookScale = useTransform(stickyScroll, [0.9, 0.95], [1, 1.25])
-
-  // The screen turns on (logo gets bright) as the lid opens! Starts completely off (0)
-  const macbookLogoOpacity = useTransform(stickyScroll, [0, 0.3], [0, 1])
-
-  // Fade out the 3D thickness edge as it opens so the corners don't stick out
-  const lidEdgeOpacity = useTransform(stickyScroll, [0, 0.15], [1, 0])
-
-  return (
-    <>
-      {/* Navigation */}
-      <nav className="nav-container">
-        <div className="nav-content">
-          <div className="nav-logo" style={{ fontSize: '1.2rem', fontWeight: '700' }}>
-            <div className="logo-icon" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: '8px' }}>
-              <Zap size={24} fill="white" color="white" />
-            </div>
-            Glide
-          </div>
-
-          <div className="nav-links">
-            <a href="#features" onClick={(e) => {
-              e.preventDefault();
-              const el = document.querySelector('.sticky-features-section');
-              if (el) {
-                const rect = el.getBoundingClientRect();
-                window.scrollTo({ top: window.scrollY + rect.top, behavior: 'smooth' });
-              }
-            }}>Features</a>
-            <a href="#faq" onClick={(e) => {
-              e.preventDefault();
-              const el = document.querySelector('.faq-section');
-              if (el) {
-                const rect = el.getBoundingClientRect();
-                window.scrollBy({ top: rect.top, behavior: 'instant' });
-              }
-            }}>FAQ</a>
-            <a href="mailto:hello@glide-macos.app">Support</a>
-          </div>
-          <a href="#pricing" onClick={(e) => {
-            e.preventDefault();
-            const el = document.querySelector('#pricing');
-            if (el) {
-              const rect = el.getBoundingClientRect();
-              window.scrollTo({ top: window.scrollY + rect.top, behavior: 'instant' });
-            }
-          }} className="btn-primary btn-small">Pricing</a>
-        </div>
-      </nav>
-
-      {/* Hero Section */}
-      <section className="hero-section">
-        <div className="hero-container">
-          <div className="hero-text-column">
-            <h1 className="hero-title" style={{ marginBottom: '32px' }}>
-              <span style={{ whiteSpace: 'nowrap' }}>A native macOS</span><br />
-              <span>battery monitor.</span>
-            </h1>
-
-            <div className="hero-cta">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
-                <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-                  <a href="#pricing" onClick={(e) => {
-                    e.preventDefault();
-                    const el = document.querySelector('#pricing');
-                    if (el) {
-                      const rect = el.getBoundingClientRect();
-                      window.scrollTo({ top: window.scrollY + rect.top, behavior: 'instant' });
-                    }
-                  }} className="btn-primary btn-large">
-                    Get Glide
-                  </a>
-                  <a href="https://github.com/abhiswrld/glide-macos" target="_blank" rel="noreferrer" className="btn-secondary">
-                    View Source
-                  </a>
-                </div>
-              </div>
-            </div>
-
-            <p className="hero-requirements hero-pill" style={{ marginTop: '16px' }}>
-              macOS Sonoma or newer &middot; Mac with Apple Silicon required
-            </p>
-
-            <p className="hero-subtitle hero-pill">
-              Zero CPU overhead. Precise telemetry. Advanced features like heat protection and MagSafe control, built directly on Apple's SMC.
-            </p>
-          </div>
-
-          <div className="hero-visual-column">
-            <motion.div className="hero-glass-container" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: "easeOut" }}>
-              <img src="/hero-image.png" alt="Glide Interface" />
-            </motion.div>
-          </div>
-        </div>
-
-        {/* Mockup container removed as per user request */}
-      </section>
-
-      {/* 5-Step Sticky Scroll Features Section */}
-      <section ref={stickyRef} className="sticky-features-section" style={{ height: '500vh', position: 'relative' }}>
-        <div className="sticky-container">
-
-          <div className="sticky-text-column" style={{ position: 'relative', zIndex: 10 }}>
-            <motion.div className="scroll-text-block" style={{ opacity: text1Opacity, y: text1Y }}>
-              <h3>Stay in the loop.</h3>
-              <p>Keep a close eye on your Mac's internals without launching heavy system reports. Everything you need is one click away.</p>
-            </motion.div>
-
-            <motion.div className="scroll-text-block" style={{ opacity: text2Opacity, y: text2Y }}>
-              <h3>Preserve your battery.</h3>
-              <p>Lithium-ion batteries degrade faster when held at 100%. Capping your charge drastically improves your battery's long-term lifespan.</p>
-            </motion.div>
-
-            <motion.div className="scroll-text-block" style={{ opacity: text3Opacity, y: text3Y }}>
-              <h3>Keep it cool.</h3>
-              <p>Heat is the number one killer of batteries. Glide actively monitors thermal sensors and pauses charging if things get too hot.</p>
-            </motion.div>
-
-            <motion.div className="scroll-text-block" style={{ opacity: text4Opacity, y: text4Y }}>
-              <h3>Take full control.</h3>
-              <p>Don't let macOS guess your routine. Override hardware behaviors manually and command your SMC exactly how you want to.</p>
-            </motion.div>
-
-            <motion.div className="scroll-text-block" style={{ top: '25%', opacity: text5Opacity, y: text5Y }}>
-              <h3 style={{ margin: 0 }}>Zero compromises.</h3>
-              
-              {/* The grand finale text positioned directly beneath the box, perfectly tracking with it */}
-              <motion.div 
-                style={{ 
-                  opacity: finalSubtitleOpacity, 
-                  y: finalSubtitleY,
-                  position: 'absolute',
-                  top: 'calc(100% + 40px)', // Snaps right below the box
-                  left: 0,
-                  width: '100%',
-                  fontSize: '4rem',
-                  lineHeight: '1.05',
-                  letterSpacing: '-0.03em', // Tight, Apple-like tracking
-                  color: '#f5f5f7', // Apple silver-white
-                  fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif',
-                  fontWeight: '500' // Sleek medium weight for base text
-                }}
-              >
-                with <span style={{ fontWeight: '700', background: 'linear-gradient(135deg, #FF2E93 0%, #FF8000 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Glide</span><br/>
-                on your Mac.
-              </motion.div>
-            </motion.div>
-          </div>
-
-          <div className="sticky-visual-column" style={{ position: 'relative' }}>
-            <motion.div className="scroll-macbook-container" style={{ scale: macbookScale }}>
-              <motion.div
-                className="scroll-macbook-lid"
-                style={{
-                  rotateX: macbookLidAngle,
-                  '--lid-edge-opacity': lidEdgeOpacity
-                }}
-              >
-                <div className="scroll-macbook-glass">
-                  {/* Glowing Apple Logo turns on as it opens */}
-                  <motion.svg
-                    viewBox="0 0 384 512"
-                    width="40"
-                    height="40"
-                    style={{
-                      opacity: macbookLogoOpacity,
-                      filter: 'drop-shadow(0 0 10px rgba(255,255,255,0.9))',
-                      fill: 'rgba(255,255,255,0.9)'
-                    }}
-                  >
-                    <path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z" />
-                  </motion.svg>
-                </div>
-              </motion.div>
-              <div className="scroll-macbook-base">
-                <div className="scroll-macbook-notch"></div>
-              </div>
-            </motion.div>
-          </div>
-        </div>
-      </section>
-
-      {/* Pricing Section */}
-      <section id="pricing" className="pricing-section">
-        <div className="pricing-header">
-          <h2 className="pricing-title">Plans &amp; Pricing</h2>
-          <p className="pricing-subtitle">Whether your needs are basic or advanced, Glide's got you covered.</p>
-        </div>
-
-        <div className="pricing-grid">
-          {/* Free Tier */}
-          <div className="pricing-card">
-            <h3 className="pricing-name">FREE</h3>
-            <p className="pricing-desc">Perfect for basic battery management and longevity.</p>
-            <div className="pricing-price">
-              <span className="pricing-currency">$</span>0
-            </div>
-            <ul className="pricing-features">
-              <li className="pricing-feature"><span className="feature-check">✓</span> Set exact charge limits</li>
-              <li className="pricing-feature"><span className="feature-check">✓</span> Live battery telemetry</li>
-              <li className="pricing-feature"><span className="feature-check">✓</span> Open source</li>
-              <li className="pricing-feature"><span className="feature-check">✓</span> Community support</li>
-            </ul>
-            <a href="https://github.com/abhiswrld/glide-macos/releases/latest/download/Glide.dmg" className="pricing-btn free">
-              Download Free
-            </a>
-          </div>
-
-          {/* Pro Tier */}
-          <div className="pricing-card pro">
-            <div className="pricing-badge">Most Popular</div>
-            <h3 className="pricing-name">GLIDE PRO</h3>
-            <p className="pricing-desc">Advanced tools to take full control of your Mac's hardware.</p>
-            <div className="pricing-price">
-              <span className="pricing-currency">$</span>5
-            </div>
-            <ul className="pricing-features">
-              <li className="pricing-feature"><span className="feature-check">✓</span> Everything in Free</li>
-              <li className="pricing-feature"><span className="feature-check">✓</span> Sailing Mode</li>
-              <li className="pricing-feature"><span className="feature-check">✓</span> Heat Protection</li>
-              <li className="pricing-feature"><span className="feature-check">✓</span> Force Discharge</li>
-              <li className="pricing-feature"><span className="feature-check">✓</span> Custom menu bar icons</li>
-            </ul>
-            <a 
-              href={`https://glide-macos.lemonsqueezy.com/checkout/buy/9b948b21-96f0-4588-b654-a7ebcc904d9b${remainingFree > 0 ? '?checkout[discount_code]=EARLYBIRD' : ''}`}
-              target="_blank" 
-              rel="noreferrer" 
-              className="pricing-btn pro"
-            >
-              Get Glide Pro
-            </a>
-            {remainingFree > 0 && (
-              <div className="pricing-promo">
-                {remainingFree} free copies left &middot; code: <strong>EARLYBIRD</strong>
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* FAQ & Support Section */}
-      <section className="faq-section">
-        <div className="faq-wrapper">
-          {/* FAQ Grid */}
-          <div className="faq-grid">
-            <div>
-              <h2 className="faq-title">FAQ</h2>
-            </div>
-            <div>
-              <AccordionItem
-                question="Does Glide work on Intel Macs?"
-                answer="Glide is heavily optimized for Apple Silicon (M1/M2/M3) and interfaces with specific SMC keys that may not be available on Intel architecture."
-              />
-              <AccordionItem
-                question="How is it better than built-in 'Optimised Battery Charging'?"
-                answer="macOS Optimised Battery Charging tries to learn your routine, which often fails if you have an erratic schedule. Glide gives you deterministic, physical control over your battery's charging limits and thermal protections."
-              />
-              <AccordionItem
-                question="Why is it not available on the Mac App Store?"
-                answer="Glide requires deep system-level access to the SMC (System Management Controller) to physically halt charging and modify MagSafe behavior, which is strictly prohibited by Mac App Store sandboxing rules."
-              />
-              <AccordionItem
-                question="Where can I find the changelog?"
-                answer="All changelogs and release notes are published transparently on our GitHub releases page."
-              />
-            </div>
-          </div>
-
-          {/* Support Grid */}
-          <div className="faq-grid">
-            <div>
-              <h2 className="faq-title" style={{ fontSize: 'clamp(2.5rem, 5vw, 4rem)' }}>Support</h2>
-            </div>
-            <div>
-              <AccordionItem
-                question="I've set the limit, but the battery keeps charging."
-                answer="This can occasionally happen if another battery management tool (like AlDente or macOS Optimised Charging) is conflicting with Glide. Ensure you disable macOS Optimised Charging in System Settings."
-              />
-              <AccordionItem
-                question="The battery continues to charge while the Mac is in sleep."
-                answer="Glide needs to be running to enforce limits. If your Mac goes into deep sleep (hibernation), Glide cannot actively poll the SMC. We recommend keeping the laptop awake while actively managing a charging session."
-              />
-              <AccordionItem
-                question="Why does the app not open despite appearing to work in the background?"
-                answer="Glide is designed as a menu bar only app. There is no main window. Look for the Glide icon (or a battery percentage) in the top right of your macOS menu bar."
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="footer-section">
-        <div className="footer-meta">
-          <p>Open source. Built with care for macOS.</p>
-          <div className="footer-links">
-            <a href="https://github.com/abhiswrld/glide-macos" target="_blank" rel="noreferrer">GitHub Source</a>
-            <a href="https://www.linkedin.com/in/abhinav-khanna06" target="_blank" rel="noreferrer">LinkedIn</a>
-            <a href="mailto:hello@glide-macos.app">Contact</a>
-          </div>
-        </div>
-      </footer>
-    </>
-  )
-}
-
-export default App
