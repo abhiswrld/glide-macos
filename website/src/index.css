@@ -959,6 +959,8 @@ em {
 }
 
 .finale-links {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   gap: 28px;
@@ -972,6 +974,9 @@ em {
 }
 
 .finale-wordmark {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
   font-family: var(--font-serif);
   font-size: clamp(6rem, 25vw, 22rem);
   line-height: 0.8;
