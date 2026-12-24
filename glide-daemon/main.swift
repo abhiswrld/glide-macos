@@ -1,10 +1,26 @@
 import Foundation
+import IOKit
+import IOKit.pwr_mgt
 import GlideCore
 
 let args = Array(CommandLine.arguments.dropFirst())
 
 // ---- XPC service mode (default when run by launchd) ----
-final class Daemon: NSObject, GlideDaemonProtocol {
+final class Daemon: NSObject, GlideDaemonProtocol, @unchecked Sendable {
+    private let stateLock = NSLock()
+    private var _forceDischargeActive = false
+
+    var isForceDischargeActive: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _forceDischargeActive
+    }
+
+    private func setForceDischargeState(_ active: Bool) {
+        stateLock.lock()
+        _forceDischargeActive = active
+        stateLock.unlock()
+    }
 
     func setLimit(_ limit: Int, withReply reply: @escaping (String?) -> Void) {
         do {
@@ -20,7 +36,7 @@ final class Daemon: NSObject, GlideDaemonProtocol {
     }
 
     func ping(withReply reply: @escaping (String) -> Void) {
-        reply("glide-daemon \(GlideCore.version)")
+        reply("glide-daemon \(GlideCore.version) (\(ChargeLimiter.currentBackend.rawValue))")
     }
 
     func setForceDischarge(_ enabled: Bool, withReply reply: @escaping (String?) -> Void) {
@@ -29,34 +45,38 @@ final class Daemon: NSObject, GlideDaemonProtocol {
                 reply("failed to connect to SMC")
                 return
             }
-            
-            // Apple Silicon force discharge (disable power adapter)
-            if (try? client.readKey("CHIE")) != nil {
-                try client.writeKey("CHIE", bytes: enabled ? [0x08] : [0x00])
-                reply(nil)
-                return
+
+            let adapterKeys: [(key: String, enable: [UInt8], disable: [UInt8])] = [
+                ("CHIE", [0x08], [0x00]),
+                ("CH0J", [0x01], [0x00]),
+                ("CH0I", [0x01], [0x00]),
+            ]
+
+            for entry in adapterKeys {
+                if (try? client.readKey(entry.key)) != nil {
+                    try client.writeKey(entry.key, bytes: enabled ? entry.enable : entry.disable)
+                    setForceDischargeState(enabled)
+                    if !enabled {
+                        ChargeLimiter.reconcile(forceDischargeActive: false)
+                    }
+                    reply(nil)
+                    return
+                }
             }
-            
-            // Intel force discharge
-            if (try? client.readKey("CH0I")) != nil {
-                try client.writeKey("CH0I", bytes: enabled ? [0x01] : [0x00])
-                reply(nil)
-                return
-            }
-            
+
             reply("No supported SMC force discharge key found on this Mac.")
         } catch {
             reply("\(error)")
         }
     }
-    
+
     func setMagSafeLED(_ color: Int, withReply reply: @escaping (String?) -> Void) {
         do {
             guard let client = SMC.shared else {
                 reply("failed to connect to SMC")
                 return
             }
-            
+
             // 0 = default behavior (let SMC decide)
             // 1 = green
             // 2 = orange
@@ -73,13 +93,86 @@ final class Daemon: NSObject, GlideDaemonProtocol {
     }
 }
 
+private final class PowerWatcher {
+    private static let msgCanSystemSleep: UInt32 = 0xE000_0270
+    private static let msgSystemWillSleep: UInt32 = 0xE000_0280
+    private static let msgSystemHasPoweredOn: UInt32 = 0xE000_0300
+
+    private let daemon: Daemon
+    private let workQueue: DispatchQueue
+    private var rootPort: io_connect_t = 0
+    private var notifyPort: IONotificationPortRef?
+    private var notifier: io_object_t = 0
+
+    init(daemon: Daemon, workQueue: DispatchQueue) {
+        self.daemon = daemon
+        self.workQueue = workQueue
+    }
+
+    func start() {
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        let port = IORegisterForSystemPower(context, &notifyPort, { refcon, _, messageType, messageArgument in
+            guard let refcon else { return }
+            let watcher = Unmanaged<PowerWatcher>.fromOpaque(refcon).takeUnretainedValue()
+            watcher.handle(messageType: messageType, messageArgument: messageArgument)
+        }, &notifier)
+
+        guard port != 0, let notifyPort else { return }
+        rootPort = port
+        CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(notifyPort).takeUnretainedValue(), .defaultMode)
+    }
+
+    private func handle(messageType: UInt32, messageArgument: UnsafeMutableRawPointer?) {
+        switch messageType {
+        case Self.msgCanSystemSleep:
+            IOAllowPowerChange(rootPort, Int(bitPattern: messageArgument))
+        case Self.msgSystemWillSleep:
+            workQueue.sync {
+                ChargeLimiter.prepareForSleep()
+            }
+            IOAllowPowerChange(rootPort, Int(bitPattern: messageArgument))
+        case Self.msgSystemHasPoweredOn:
+            workQueue.async { [daemon] in
+                ChargeLimiter.reconcile(forceDischargeActive: daemon.isForceDischargeActive)
+            }
+        default:
+            break
+        }
+    }
+}
+
 func runService() {
     let listener = NSXPCListener(machServiceName: GlideXPC.serviceName)
     let delegate = Daemon()
     listener.delegate = delegate
     listener.resume()
-    print("glide-daemon \(GlideCore.version) — listening on \(GlideXPC.serviceName)")
-    RunLoop.main.run()
+
+    let reconcileQueue = DispatchQueue(label: "com.abhinav.glide-daemon.reconcile", qos: .utility)
+    var timer: DispatchSourceTimer?
+    var powerWatcher: PowerWatcher?
+
+    if ChargeLimiter.needsActivePolling {
+        reconcileQueue.async {
+            ChargeLimiter.reconcile(forceDischargeActive: delegate.isForceDischargeActive)
+        }
+
+        let t = DispatchSource.makeTimerSource(queue: reconcileQueue)
+        t.schedule(deadline: .now() + .seconds(5), repeating: .seconds(5), leeway: .seconds(1))
+        t.setEventHandler {
+            ChargeLimiter.reconcile(forceDischargeActive: delegate.isForceDischargeActive)
+        }
+        t.resume()
+        timer = t
+
+        let watcher = PowerWatcher(daemon: delegate, workQueue: reconcileQueue)
+        watcher.start()
+        powerWatcher = watcher
+    }
+
+    withExtendedLifetime((timer, powerWatcher)) {
+        print("glide-daemon \(GlideCore.version) — listening on \(GlideXPC.serviceName) [backend: \(ChargeLimiter.currentBackend.rawValue)]")
+        RunLoop.main.run()
+    }
 }
 
 extension Daemon: NSXPCListenerDelegate {
@@ -96,20 +189,22 @@ switch args.first {
 case "set":
     guard geteuid() == 0 else { print("run with sudo"); exit(1) }
     guard let value = Int(args.count > 1 ? args[1] : "") else {
-        print("usage: sudo glide-daemon set <60-100, step 5>"); exit(1)
+        print("usage: sudo glide-daemon set <20-100>"); exit(1)
     }
     do {
         try ChargeLimiter.setLimit(value)
-        print("limit set to \(value)% — doorbell rung")
+        print("limit set to \(value)% [backend: \(ChargeLimiter.currentBackend.rawValue)]")
     } catch {
         print("failed: \(error)"); exit(1)
     }
 case "limit":
     if let limit = ChargeLimiter.readLimit() {
-        print("current limit: \(limit)%")
+        print("current limit: \(limit)% [backend: \(ChargeLimiter.currentBackend.rawValue)]")
     } else {
-        print("no limit readable (run with sudo)")
+        print("no limit readable (backend: \(ChargeLimiter.currentBackend.rawValue))")
     }
+case "status":
+    print(ChargeLimiter.statusSummary())
 case "xpc":
     // client mode — talks to the running daemon the same way the app will
     let conn = NSXPCConnection(machServiceName: GlideXPC.serviceName, options: .privileged)

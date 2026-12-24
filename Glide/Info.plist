@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.1.0</string>
+	<string>2.1.1</string>
 	<key>CFBundleVersion</key>
-	<string>10</string>
+	<string>11</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>SUAutomaticallyUpdate</key>
@@ -31,6 +31,6 @@
 	<key>SUFeedURL</key>
 	<string>https://github.com/abhiswrld/glide-macos/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string>pEd64TocHpNW5gWBps8aRdBTBHr5/5fX62gs6IYhUS8=</string>
+	<string>JjXww8OqvPiaXrSe/jUwDZv/rlK8U5caqnoahZ9Qlvk=</string>
 </dict>
 </plist>

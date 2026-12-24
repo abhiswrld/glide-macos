@@ -1,11 +1,46 @@
 import Foundation
 import IOKit
 
+public protocol SMCKeyStore: Sendable {
+    func readKey(_ key: String) throws -> SMCClient.Value
+    func writeKey(_ key: String, bytes: [UInt8]) throws
+    func hasReadableKey(_ key: String, expectedSize: Int?) -> Bool
+    func readLittleEndianUInt32(_ key: String) throws -> UInt32
+    func writeLittleEndianUInt32(_ key: String, value: UInt32) throws
+}
+
+public extension SMCKeyStore {
+    func hasReadableKey(_ key: String, expectedSize: Int? = nil) -> Bool {
+        guard let value = try? readKey(key) else { return false }
+        if let expectedSize {
+            return value.bytes.count == expectedSize
+        }
+        return !value.bytes.isEmpty
+    }
+
+    func readLittleEndianUInt32(_ key: String) throws -> UInt32 {
+        let value = try readKey(key)
+        guard value.bytes.count >= 4 else { throw SMCClient.SMCError.smcStatus(0) }
+        let b = value.bytes
+        return UInt32(b[0]) | (UInt32(b[1]) << 8) | (UInt32(b[2]) << 16) | (UInt32(b[3]) << 24)
+    }
+
+    func writeLittleEndianUInt32(_ key: String, value: UInt32) throws {
+        let bytes: [UInt8] = [
+            UInt8(value & 0xFF),
+            UInt8((value >> 8) & 0xFF),
+            UInt8((value >> 16) & 0xFF),
+            UInt8((value >> 24) & 0xFF),
+        ]
+        try writeKey(key, bytes: bytes)
+    }
+}
+
 /// AppleSMC user client — direct port of the SMCKeyData_t struct + call
 /// sequence used by smcFanControl / Stats. layout (84 bytes):
 /// 0 key · 4 vers · 12 pLimit · 28 keyInfo.dataSize · 32 keyInfo.dataType ·
 /// 40 pad · 42 result · 43 status · 44 data8(command) · 48 data32 · 52 bytes[32]
-public final class SMCClient {
+public final class SMCClient: SMCKeyStore, @unchecked Sendable {
 
     public enum SMCError: Error, CustomStringConvertible {
         case notOpen
@@ -23,10 +58,16 @@ public final class SMCClient {
         }
     }
 
-    public struct Value {
+    public struct Value: Sendable {
         public let key: String
         public let type: String
         public let bytes: [UInt8]
+
+        public init(key: String, type: String, bytes: [UInt8]) {
+            self.key = key
+            self.type = type
+            self.bytes = bytes
+        }
     }
 
     private enum Command {

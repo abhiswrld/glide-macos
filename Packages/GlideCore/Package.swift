@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "GlideCore", targets: ["GlideCore"])
     ],
     targets: [
-        .target(name: "GlideCore")
+        .target(name: "GlideCore"),
+        .testTarget(name: "GlideCoreTests", dependencies: ["GlideCore"]),
     ]
 )

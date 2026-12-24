@@ -102,16 +102,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     
     private func checkDaemonSetup() {
         let daemonPath = "/Library/PrivilegedHelperTools/glide-daemon"
+        let installedPlistPath = "/Library/LaunchDaemons/com.abhinav.glide-daemon.plist"
         let isInstalled = FileManager.default.fileExists(atPath: daemonPath)
-        
-        NSLog("[Glide] Daemon installed at \\(daemonPath): \\(isInstalled)")
-        
-        if isInstalled {
-            // It's installed on disk, connect to it
-            daemon.connect()
-        } else {
+
+        NSLog("[Glide] Daemon installed at \(daemonPath): \(isInstalled)")
+
+        guard isInstalled else {
             NSLog("[Glide] Daemon not found, showing onboarding")
             self.showOnboardingWindow()
+            return
+        }
+
+        let bundlePath = Bundle.main.bundlePath
+        let bundledDaemonPath = "\(bundlePath)/Contents/MacOS/glide-daemon"
+        let bundledPlistPath = "\(bundlePath)/Contents/Library/LaunchDaemons/com.abhinav.glide-daemon.plist"
+
+        let daemonOutdated = FileManager.default.fileExists(atPath: bundledDaemonPath) &&
+            !FileManager.default.contentsEqual(atPath: daemonPath, andPath: bundledDaemonPath)
+        let plistMissing = FileManager.default.fileExists(atPath: bundledPlistPath) &&
+            !FileManager.default.fileExists(atPath: installedPlistPath)
+
+        if daemonOutdated || plistMissing {
+            NSLog("[Glide] Installed daemon differs from app bundle, updating privileged helper...")
+            updateInstalledDaemon(daemonSource: bundledDaemonPath, plistSource: bundledPlistPath)
+        } else {
+            daemon.connect()
+        }
+    }
+
+    private func updateInstalledDaemon(daemonSource: String, plistSource: String) {
+        let script = """
+        do shell script "launchctl bootout system/com.abhinav.glide-daemon 2>/dev/null || launchctl unload -w /Library/LaunchDaemons/com.abhinav.glide-daemon.plist 2>/dev/null || true; rm -f /Library/PrivilegedHelperTools/glide-daemon 2>/dev/null || true; mkdir -p /Library/PrivilegedHelperTools && cp -f '\(daemonSource)' /Library/PrivilegedHelperTools/glide-daemon && chown root:wheel /Library/PrivilegedHelperTools/glide-daemon && chmod 755 /Library/PrivilegedHelperTools/glide-daemon && cp -f '\(plistSource)' /Library/LaunchDaemons/com.abhinav.glide-daemon.plist && chown root:wheel /Library/LaunchDaemons/com.abhinav.glide-daemon.plist && chmod 644 /Library/LaunchDaemons/com.abhinav.glide-daemon.plist && (launchctl bootstrap system /Library/LaunchDaemons/com.abhinav.glide-daemon.plist 2>/dev/null || launchctl load -w /Library/LaunchDaemons/com.abhinav.glide-daemon.plist) && launchctl kickstart -k system/com.abhinav.glide-daemon" with administrator privileges
+        """
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var error: NSDictionary?
+            if let appleScript = NSAppleScript(source: script) {
+                appleScript.executeAndReturnError(&error)
+                if let error {
+                    NSLog("[Glide] Failed to auto-update daemon: \(error)")
+                } else {
+                    NSLog("[Glide] Successfully auto-updated privileged helper")
+                }
+            }
+            DispatchQueue.main.async {
+                self?.daemon.connect()
+            }
         }
     }
     
