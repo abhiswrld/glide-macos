@@ -339,7 +339,7 @@ export default function App() {
             >
               Releases
             </a>
-            <a href="mailto:hello@glide-macos.app">hello@glide-macos.app</a>
+            <a href="mailto:khanna.abhinav06@gmail.com">khanna.abhinav06@gmail.com</a>
           </div>
 
           <motion.div className="finale-wordmark" style={{ y: wordmarkY }} aria-hidden="true">
