@@ -259,6 +259,31 @@ public enum SMC {
         return nil
     }
 
+    public static func floatValue(_ key: String) -> Double? {
+        guard let c = client(), let v = try? c.readKey(key) else { return nil }
+        return c.doubleValue(v)
+    }
+
+    /// Wall adapter / DC-in power in watts (PDTR, falling back to ID0R * VD0R).
+    public static func adapterWatts() -> Double? {
+        if let p = floatValue("PDTR"), p >= 0, p < 300 {
+            return p
+        }
+        if let amps = floatValue("ID0R"), let volts = floatValue("VD0R") {
+            let p = amps * volts
+            if p >= 0, p < 300 { return p }
+        }
+        return nil
+    }
+
+    /// Total system power draw in watts (PSTR).
+    public static func systemWatts() -> Double? {
+        if let p = floatValue("PSTR"), p >= 0, p < 300 {
+            return p
+        }
+        return nil
+    }
+
     public static func probe(_ key: String) -> String {
         guard let c = client() else { return "no AppleSMC connection" }
         do {

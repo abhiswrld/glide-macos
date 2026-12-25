@@ -89,10 +89,10 @@ struct LicenseActivationView: View {
                 .disabled(licenseKey.trimmingCharacters(in: .whitespaces).isEmpty || isActivating)
             }
         }
-        .padding(20)
-        .glassCard()
         .padding(16)
-        .onChange(of: licenseManager.status) { newStatus in
+        .glassCard()
+        .padding(8)
+        .onChange(of: licenseManager.status) { _, newStatus in
             if case .licensed = newStatus {
                 onDismiss()
             }

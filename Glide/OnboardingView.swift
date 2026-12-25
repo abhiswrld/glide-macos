@@ -323,7 +323,7 @@ struct OnboardingView: View {
             .padding(.bottom, 40)
         }
         .padding(20)
-        .onChange(of: licenseManager.status) { newStatus in
+        .onChange(of: licenseManager.status) { _, newStatus in
             if case .licensed = newStatus {
                 withAnimation(.spring(response: 0.6, dampingFraction: 0.8)) {
                     step = 3

@@ -29,7 +29,7 @@ struct SettingsView: View {
                 aboutSection
                 dangerZoneSection
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 14)
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
@@ -212,13 +212,15 @@ struct SettingsView: View {
             VStack(spacing: 4) {
                 HStack(spacing: 12) {
                     settingsIcon("cpu.fill", color: GlideTheme.teal)
-                    Text("Control Engine")
+                    Text("Engine")
                         .font(.subheadline)
+                        .lineLimit(1)
                     Spacer()
                     Text(friendlyBackendName)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .padding(.vertical, 6)
 
@@ -226,26 +228,50 @@ struct SettingsView: View {
 
                 HStack(spacing: 12) {
                     settingsIcon("bolt.horizontal.fill", color: daemon.isConnected ? GlideTheme.signalGreen : GlideTheme.signalRed)
-                    Text("Helper Daemon")
+                    Text("Helper")
                         .font(.subheadline)
+                        .lineLimit(1)
                     Spacer()
                     Text(daemon.isConnected ? "Connected" : "Offline")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(daemon.isConnected ? GlideTheme.signalGreen : GlideTheme.signalRed)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .padding(.vertical, 6)
 
-                if let mv = model.snapshot?.raw["Voltage"], let ma = model.snapshot?.raw["Amperage"] {
+                if let mv = model.snapshot?.raw["Voltage"] {
                     settingsDivider
                     HStack(spacing: 12) {
-                        settingsIcon("waveform.path.ecg", color: GlideTheme.blue)
-                        Text("Pack Telemetry")
+                        settingsIcon("bolt.fill", color: GlideTheme.blue)
+                        Text("Voltage")
                             .font(.subheadline)
+                            .lineLimit(1)
                         Spacer()
-                        Text(String(format: "%.2f V · %d mA", Double(mv) / 1000.0, ma))
+                        Text(String(format: "%.2f V", Double(mv) / 1000.0))
                             .font(.caption.weight(.semibold))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .padding(.vertical, 6)
+                }
+
+                if let ma = model.snapshot?.raw["Amperage"] {
+                    settingsDivider
+                    HStack(spacing: 12) {
+                        settingsIcon("waveform.path.ecg", color: GlideTheme.orange)
+                        Text("Current")
+                            .font(.subheadline)
+                            .lineLimit(1)
+                        Spacer()
+                        Text("\(ma) mA")
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .padding(.vertical, 6)
                 }
@@ -256,14 +282,14 @@ struct SettingsView: View {
 
     private var friendlyBackendName: String {
         switch daemon.backendName {
-        case "nativePowerUI": return "PowerUI (Native)"
-        case "smcFirmware": return "SMC Firmware (bfF0)"
-        case "smcLegacyCHTE": return "SMC Gate (CHTE)"
-        case "smcLegacyCH0B": return "SMC Gate (CH0B)"
-        case "smcLegacyBCLM": return "Intel SMC (BCLM)"
-        case "smcAdapter": return "Adapter Mode"
+        case "nativePowerUI": return "PowerUI"
+        case "smcFirmware": return "SMC (bfF0)"
+        case "smcLegacyCHTE": return "SMC (CHTE)"
+        case "smcLegacyCH0B": return "SMC (CH0B)"
+        case "smcLegacyBCLM": return "SMC (BCLM)"
+        case "smcAdapter": return "Adapter"
         case "unsupported": return "Unsupported"
-        case "legacy": return "Legacy Helper"
+        case "legacy": return "Legacy"
         case nil: return "Checking…"
         default: return daemon.backendName ?? "Unknown"
         }

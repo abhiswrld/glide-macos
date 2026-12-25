@@ -26,8 +26,8 @@ enum GlideTheme {
 struct GlassCard: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color.white.opacity(0.06))
@@ -240,7 +240,48 @@ struct PopoverView: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
             )
+            powerFlowStrip(s)
             batteryBar(s)
+        }
+    }
+
+    @ViewBuilder
+    private func powerFlowStrip(_ s: BatterySnapshot) -> some View {
+        let adapterW = s.isPluggedIn ? (s.adapterWatts ?? 0.0) : 0.0
+        let systemW = s.systemWatts ?? (s.isPluggedIn ? adapterW : abs(s.watts ?? 0.0))
+        let targetLimit = isTopUpActive ? 100 : primaryChargeLimit
+        let isHolding = s.isPluggedIn && s.percent >= targetLimit && targetLimit < 100
+        let rawBatW = s.watts ?? 0.0
+        let batW = (isHolding && rawBatW > 0) ? 0.0 : rawBatW
+
+        if s.adapterWatts != nil || s.systemWatts != nil || s.watts != nil {
+            HStack(spacing: 0) {
+                flowCell(label: "Adapter", value: String(format: "%.0fW", adapterW), color: adapterW > 0.5 ? GlideTheme.signalGreen : .secondary)
+                Spacer()
+                flowCell(label: "System", value: String(format: "%.0fW", systemW), color: GlideTheme.teal)
+                Spacer()
+                flowCell(label: "Battery", value: String(format: "%@%.0fW", batW > 0.4 ? "+" : (batW < -0.4 ? "−" : ""), abs(batW)), color: batW > 0.4 ? GlideTheme.signalGreen : (batW < -0.4 ? GlideTheme.signalRed : .secondary))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color.white.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color.white.opacity(0.06), lineWidth: 0.5)
+            )
+        }
+    }
+
+    private func flowCell(label: String, value: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 11, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(color)
         }
     }
 
@@ -677,17 +718,24 @@ struct PopoverView: View {
                         let percent = model.snapshot?.percent ?? 0
                         let targetLimit = smartCharging.predictedChargeLevel ?? 100
                         let isCharging = model.snapshot?.isCharging == true
+                        let sourceLabel = smartCharging.predictionSource == .manual ? "Manual" : "Learned"
                         
                         VStack(spacing: 4) {
-                            Text("Next scheduled charge:")
-                                .font(.subheadline)
+                            Text("Next charge (\(sourceLabel)):")
+                                .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
                             
                             Text(nextChargeString(for: predictedTime, level: targetLimit))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.primary)
                                 .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .font(.subheadline)
+                                .font(.subheadline.weight(.semibold))
+
+                            if let start = smartCharging.prechargeStartTime, start > Date() {
+                                Text("Holds at \(primaryChargeLimit)% until \(shortClock(start))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                             
                             if isCharging && percent < targetLimit {
                                 let minutes = model.snapshot?.timeRemainingMinutes ?? 0
@@ -704,7 +752,7 @@ struct PopoverView: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: "checkmark")
                                         .font(.system(size: 9))
-                                    Text("Target reached (0 mins)")
+                                    Text("Target reached")
                                         .font(.footnote.weight(.medium))
                                 }
                                 .foregroundStyle(GlideTheme.signalGreen)
@@ -848,7 +896,7 @@ struct PopoverView: View {
                     icon: "minus.circle",
                     iconColor: GlideTheme.signalRed,
                     label: "Force Discharge",
-                    subtitle: "Run entirely on battery",
+                    subtitle: isForceDischarging ? "Running on battery · stops at 20%" : "Run entirely on battery",
                     isOn: $forceDischargeEnabled
                 )
 
@@ -935,6 +983,13 @@ struct PopoverView: View {
         formatter.timeStyle = .short
         let dateStr = Calendar.current.isDateInToday(date) ? "Today at \(formatter.string(from: date))" : "Tomorrow at \(formatter.string(from: date))"
         return "\(dateStr) to \(level)%"
+    }
+
+    private func shortClock(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
     }
 }
 

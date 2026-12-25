@@ -15,6 +15,12 @@ struct ManualScheduleEntry: Codable, Equatable, Identifiable {
     var chargeLevel: Int
 }
 
+enum PredictionSource: Equatable {
+    case none
+    case manual
+    case learned
+}
+
 @MainActor
 final class SmartChargingModel: ObservableObject {
     static let shared = SmartChargingModel()
@@ -23,6 +29,11 @@ final class SmartChargingModel: ObservableObject {
     @Published var manualSchedule: [Int: [ManualScheduleEntry]] = [:] // 1 (Sun) ... 7 (Sat) -> Array of schedules
     @Published var predictedUnplugTime: Date? = nil
     @Published var predictedChargeLevel: Int? = nil
+    @Published var predictionSource: PredictionSource = .none
+
+    var prechargeStartTime: Date? {
+        predictedUnplugTime?.addingTimeInterval(-5400)
+    }
     
     private let eventsURL: URL = {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -93,6 +104,7 @@ final class SmartChargingModel: ObservableObject {
                     if candidateTime > now {
                         predictedUnplugTime = candidateTime
                         predictedChargeLevel = schedule.chargeLevel
+                        predictionSource = .manual
                         foundManual = true
                         break
                     }
@@ -125,6 +137,7 @@ final class SmartChargingModel: ObservableObject {
                         let sortedLevels = dayEvents.compactMap { $0.chargeLevel }.sorted()
                         let medianLevel = sortedLevels.isEmpty ? 100 : sortedLevels[sortedLevels.count / 2]
                         predictedChargeLevel = medianLevel
+                        predictionSource = .learned
                         
                         return
                     }
@@ -134,6 +147,36 @@ final class SmartChargingModel: ObservableObject {
         
         predictedUnplugTime = nil
         predictedChargeLevel = nil
+        predictionSource = .none
+    }
+
+    func copyDayToWeekdays(from sourceWeekday: Int) {
+        guard let entries = manualSchedule[sourceWeekday], !entries.isEmpty else { return }
+        for weekday in 2...6 where weekday != sourceWeekday {
+            manualSchedule[weekday] = entries.map {
+                ManualScheduleEntry(timeSinceMidnight: $0.timeSinceMidnight, chargeLevel: $0.chargeLevel)
+            }
+        }
+        saveManualSchedule()
+    }
+
+    func clearLearnedEvents() {
+        events = []
+        saveEvents()
+        calculateNextUnplug()
+    }
+
+    func learnedSummary(for weekday: Int) -> (count: Int, medianTime: TimeInterval?, chargeLevel: Int?, isConfident: Bool) {
+        let dayEvents = events.filter { $0.weekday == weekday }
+        guard !dayEvents.isEmpty else { return (0, nil, nil, false) }
+        let sortedTimes = dayEvents.map { $0.timeSinceMidnight }.sorted()
+        let median = sortedTimes[sortedTimes.count / 2]
+        let sortedLevels = dayEvents.compactMap { $0.chargeLevel }.sorted()
+        let level = sortedLevels.isEmpty ? 100 : sortedLevels[sortedLevels.count / 2]
+        let mean = sortedTimes.reduce(0, +) / Double(sortedTimes.count)
+        let variance = sortedTimes.reduce(0) { $0 + pow($1 - mean, 2) } / Double(sortedTimes.count)
+        let confident = dayEvents.count >= 2 && sqrt(variance) <= 9000
+        return (dayEvents.count, median, level, confident)
     }
     
     func saveManualSchedule() {
