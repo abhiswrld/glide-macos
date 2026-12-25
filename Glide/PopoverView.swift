@@ -69,10 +69,7 @@ struct PopoverView: View {
     @State private var selectedTab: GlideTab = .battery
     @State private var draggingSailingLimit: Double?
     @State private var draggingHeatThreshold: Double?
-    
-    @State private var isProcessingDischarge: Bool = false
-    @State private var isProcessingLimit: Bool = false
-
+    @State private var showActivationSheet: Bool = false
 
     @AppStorage("sailingEnabled") private var sailingEnabled: Bool = false
     @AppStorage("sailingLowerLimit") private var sailingLowerLimit: Int = 75
@@ -86,6 +83,7 @@ struct PopoverView: View {
     @AppStorage("isCompactMode") private var isCompactMode: Bool = false
     @AppStorage("forceDischargeEnabled") private var forceDischargeEnabled: Bool = false
     @AppStorage("isForceDischarging") private var isForceDischarging: Bool = false
+    @AppStorage("isTopUpActive") private var isTopUpActive: Bool = false
     @AppStorage("calibrationPhase") private var calibrationPhase: Int = 0
     @AppStorage("primaryChargeLimit") private var primaryChargeLimit: Int = 80
     var body: some View {
@@ -106,6 +104,25 @@ struct PopoverView: View {
             }
         .frame(width: 320, height: 520)
         .preferredColorScheme(.dark)
+        .overlay {
+            if showActivationSheet {
+                Color.black.opacity(0.5)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        withAnimation { showActivationSheet = false }
+                    }
+
+                LicenseActivationView(onDismiss: {
+                    withAnimation { showActivationSheet = false }
+                })
+                .background(Color(NSColor.windowBackgroundColor))
+                .cornerRadius(12)
+                .shadow(radius: 20)
+                .padding(20)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.82), value: showActivationSheet)
         .onAppear { daemon.connect() }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ResetToBatteryTab"))) { _ in
             selectedTab = .battery
@@ -231,8 +248,8 @@ struct PopoverView: View {
 
     @ViewBuilder
     private func stateLabel(_ s: BatterySnapshot) -> some View {
-        let targetLimit = primaryChargeLimit
-        let isAtOrAboveLimit = s.isPluggedIn && s.percent >= targetLimit
+        let targetLimit = isTopUpActive ? 100 : primaryChargeLimit
+        let isAtOrAboveLimit = s.isPluggedIn && s.percent >= targetLimit && targetLimit < 100
 
         Group {
             if isHeatProtecting {
@@ -241,6 +258,8 @@ struct PopoverView: View {
                 statePill("Calibrating", icon: "arrow.triangle.2.circlepath", color: GlideTheme.purple)
             } else if isForceDischarging {
                 statePill("Discharging", icon: "bolt.slash.fill", color: GlideTheme.signalRed)
+            } else if isTopUpActive && s.isPluggedIn {
+                statePill("Top-Up", icon: "arrow.up.circle.fill", color: GlideTheme.teal)
             } else if isSmartPrecharging {
                 statePill("Smart Charging", icon: "brain.head.profile", color: GlideTheme.purple)
             } else if isSmartPausing {
@@ -262,7 +281,8 @@ struct PopoverView: View {
     @ViewBuilder
     private func powerDrawPill(_ s: BatterySnapshot) -> some View {
         if let watts = s.watts {
-            let isAtOrAboveLimit = s.isPluggedIn && s.percent >= primaryChargeLimit
+            let targetLimit = isTopUpActive ? 100 : primaryChargeLimit
+            let isAtOrAboveLimit = s.isPluggedIn && s.percent >= targetLimit && targetLimit < 100
             let displayWatts = (isAtOrAboveLimit && watts > 0) ? 0.0 : watts
             let isDischarging = displayWatts < 0
             let color = isDischarging ? GlideTheme.signalRed : GlideTheme.signalGreen
@@ -297,7 +317,7 @@ struct PopoverView: View {
     }
 
     private func batteryBar(_ s: BatterySnapshot) -> some View {
-        let targetLimit = isSmartPrecharging ? 100 : primaryChargeLimit
+        let targetLimit = (isSmartPrecharging || isTopUpActive) ? 100 : primaryChargeLimit
         let isEffectivelyCharging = s.isCharging || (s.isPluggedIn && s.percent < targetLimit)
         
         let limitGradient = LinearGradient(
@@ -333,7 +353,7 @@ struct PopoverView: View {
                             .frame(width: max(0, geo.size.width * CGFloat(s.percent) / 100), height: 12)
                     }
 
-                    let limit = isSmartPrecharging ? 100 : primaryChargeLimit
+                    let limit = (isSmartPrecharging || isTopUpActive) ? 100 : primaryChargeLimit
                     RoundedRectangle(cornerRadius: 1.5)
                         .fill(Color.white)
                         .frame(width: 3, height: 18)
@@ -349,8 +369,8 @@ struct PopoverView: View {
                     Text(s.isPluggedIn ? "Power Adapter" : "Battery")
                 }
                 Spacer()
-                let limit = isSmartPrecharging ? (smartCharging.predictedChargeLevel ?? 100) : primaryChargeLimit
-                Text("Limit \(limit)%")
+                let limit = isTopUpActive ? 100 : (isSmartPrecharging ? (smartCharging.predictedChargeLevel ?? 100) : primaryChargeLimit)
+                Text(isTopUpActive ? "Top-Up 100%" : "Limit \(limit)%")
             }
             .font(.system(size: 14, weight: .medium))
             .foregroundStyle(.secondary)
@@ -397,6 +417,7 @@ struct PopoverView: View {
                     if !editing, let v = draggingLimit {
                         draggingLimit = nil
                         let newLimit = Int(v)
+                        if isTopUpActive { isTopUpActive = false }
                         primaryChargeLimit = newLimit
                         daemon.setLimit(newLimit)
                     }
@@ -410,6 +431,7 @@ struct PopoverView: View {
                 ForEach([60, 70, 80, 90, 100], id: \.self) { p in
                     Button { 
                         if !isSmartPrecharging {
+                            if isTopUpActive { isTopUpActive = false }
                             primaryChargeLimit = p; daemon.setLimit(p) 
                         }
                     } label: {
@@ -430,6 +452,37 @@ struct PopoverView: View {
                     .buttonStyle(.plain)
                     .disabled(isSmartPrecharging)
                 }
+            }
+
+            if primaryChargeLimit < 100 && calibrationPhase == 0 && !isSmartPrecharging && s.isPluggedIn {
+                Button {
+                    withAnimation(.spring(duration: 0.2)) {
+                        if isTopUpActive {
+                            isTopUpActive = false
+                            daemon.setLimit(primaryChargeLimit)
+                        } else {
+                            isTopUpActive = true
+                            daemon.setLimit(100)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: isTopUpActive ? "xmark.circle.fill" : "arrow.up.circle.fill")
+                            .font(.caption.weight(.semibold))
+                        Text(isTopUpActive ? "Cancel Top-Up · Back to \(primaryChargeLimit)%" : "Charge to 100% once")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(isTopUpActive ? GlideTheme.orange : GlideTheme.teal)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 7)
+                    .background((isTopUpActive ? GlideTheme.orange : GlideTheme.teal).opacity(0.12))
+                    .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke((isTopUpActive ? GlideTheme.orange : GlideTheme.teal).opacity(0.25), lineWidth: 0.5)
+                    )
+                }
+                .buttonStyle(.plain)
             }
 
             if !daemon.isConnected {
@@ -515,7 +568,7 @@ struct PopoverView: View {
 
     private var footer: some View {
         HStack {
-            Text("Glide 2.0")
+            Text("Glide \(GlideCore.version)")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.tertiary)
             Spacer()
@@ -570,6 +623,19 @@ struct PopoverView: View {
                         .padding(.vertical, 2)
                         .background(GlideTheme.pink.opacity(0.15))
                         .clipShape(RoundedRectangle(cornerRadius: 4))
+
+                    Spacer()
+
+                    Button("Unlock Pro") {
+                        withAnimation { showActivationSheet = true }
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(GlideTheme.pink)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(GlideTheme.pink.opacity(0.12))
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.bottom, 4)
@@ -783,15 +849,8 @@ struct PopoverView: View {
                     iconColor: GlideTheme.signalRed,
                     label: "Force Discharge",
                     subtitle: "Run entirely on battery",
-                    isOn: $forceDischargeEnabled,
-                    isProcessing: isProcessingDischarge
+                    isOn: $forceDischargeEnabled
                 )
-                .onChange(of: forceDischargeEnabled) { _ in
-                    isProcessingDischarge = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 30.0) {
-                        isProcessingDischarge = false
-                    }
-                }
 
                 Rectangle()
                     .fill(Color.white.opacity(0.06))

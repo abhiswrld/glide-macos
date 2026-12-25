@@ -71,6 +71,12 @@ final class LicenseManager: ObservableObject {
         }
     }
     
+    private func formEncoded(_ value: String) -> String {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=?#/")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+
     /// Activate a new license key from the UI
     func activateLicense(key: String) async throws {
         let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -84,7 +90,7 @@ final class LicenseManager: ObservableObject {
         request.timeoutInterval = 15
         
         let instanceName = Host.current().localizedName ?? "Mac"
-        let bodyString = "license_key=\(trimmedKey)&instance_name=\(instanceName)"
+        let bodyString = "license_key=\(formEncoded(trimmedKey))&instance_name=\(formEncoded(instanceName))"
         request.httpBody = bodyString.data(using: .utf8)
         
         let (data, httpResponse) = try await URLSession.shared.data(for: request)
@@ -127,7 +133,7 @@ final class LicenseManager: ObservableObject {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         
-        let bodyString = "license_key=\(key)"
+        let bodyString = "license_key=\(formEncoded(key))"
         request.httpBody = bodyString.data(using: .utf8)
         
         let (data, _) = try await URLSession.shared.data(for: request)
@@ -153,7 +159,7 @@ final class LicenseManager: ObservableObject {
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             
-            let bodyString = "license_key=\(key)&instance_id=\(instanceId)"
+            let bodyString = "license_key=\(formEncoded(key))&instance_id=\(formEncoded(instanceId))"
             request.httpBody = bodyString.data(using: .utf8)
             
             _ = try? await URLSession.shared.data(for: request)

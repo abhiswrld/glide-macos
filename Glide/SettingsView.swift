@@ -3,6 +3,7 @@ import ServiceManagement
 import GlideCore
 
 struct SettingsView: View {
+    @EnvironmentObject var model: BatteryModel
     @EnvironmentObject var daemon: DaemonModel
 
     @AppStorage("menuBarIcon") private var menuBarIcon: String = "standard"
@@ -10,6 +11,7 @@ struct SettingsView: View {
     @AppStorage("temperatureUnit") private var temperatureUnit: String = "C"
     @AppStorage("systemNotifications") private var systemNotifications: Bool = true
     @AppStorage("launchAtLogin") private var launchAtLogin: Bool = false
+    @AppStorage("keepLimitOnQuit") private var keepLimitOnQuit: Bool = false
     @AppStorage("magsafeLEDControlEnabled") private var magsafeLEDControlEnabled: Bool = false
     
     @StateObject private var licenseManager = LicenseManager.shared
@@ -23,6 +25,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 20) {
                 menuBarSection
                 preferencesSection
+                hardwareSection
                 aboutSection
                 dangerZoneSection
             }
@@ -178,6 +181,15 @@ struct SettingsView: View {
                 )
                 
                 settingsDivider
+
+                settingsToggleRow(
+                    icon: "lock.fill",
+                    iconColor: GlideTheme.teal,
+                    label: "Keep Limit on Quit",
+                    isOn: $keepLimitOnQuit
+                )
+
+                settingsDivider
                 
                 // MagSafe LED
                 settingsToggleRow(
@@ -188,6 +200,72 @@ struct SettingsView: View {
                 )
             }
             .glassCard()
+        }
+    }
+
+    // MARK: - Hardware Diagnostics
+
+    private var hardwareSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("Hardware")
+
+            VStack(spacing: 4) {
+                HStack(spacing: 12) {
+                    settingsIcon("cpu.fill", color: GlideTheme.teal)
+                    Text("Control Engine")
+                        .font(.subheadline)
+                    Spacer()
+                    Text(friendlyBackendName)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .padding(.vertical, 6)
+
+                settingsDivider
+
+                HStack(spacing: 12) {
+                    settingsIcon("bolt.horizontal.fill", color: daemon.isConnected ? GlideTheme.signalGreen : GlideTheme.signalRed)
+                    Text("Helper Daemon")
+                        .font(.subheadline)
+                    Spacer()
+                    Text(daemon.isConnected ? "Connected" : "Offline")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(daemon.isConnected ? GlideTheme.signalGreen : GlideTheme.signalRed)
+                }
+                .padding(.vertical, 6)
+
+                if let mv = model.snapshot?.raw["Voltage"], let ma = model.snapshot?.raw["Amperage"] {
+                    settingsDivider
+                    HStack(spacing: 12) {
+                        settingsIcon("waveform.path.ecg", color: GlideTheme.blue)
+                        Text("Pack Telemetry")
+                            .font(.subheadline)
+                        Spacer()
+                        Text(String(format: "%.2f V · %d mA", Double(mv) / 1000.0, ma))
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+            .glassCard()
+        }
+    }
+
+    private var friendlyBackendName: String {
+        switch daemon.backendName {
+        case "nativePowerUI": return "PowerUI (Native)"
+        case "smcFirmware": return "SMC Firmware (bfF0)"
+        case "smcLegacyCHTE": return "SMC Gate (CHTE)"
+        case "smcLegacyCH0B": return "SMC Gate (CH0B)"
+        case "smcLegacyBCLM": return "Intel SMC (BCLM)"
+        case "smcAdapter": return "Adapter Mode"
+        case "unsupported": return "Unsupported"
+        case "legacy": return "Legacy Helper"
+        case nil: return "Checking…"
+        default: return daemon.backendName ?? "Unknown"
         }
     }
     
@@ -339,15 +417,16 @@ struct SettingsView: View {
     private func uninstallGlide() {
         let alert = NSAlert()
         alert.messageText = "Uninstall Glide?"
-        alert.informativeText = "This will remove the background daemon, delete all preferences, and completely trash the Glide app. You will be prompted for your password. The app will close immediately after."
+        alert.informativeText = "This will reset your charge limit to 100%, remove the background daemon and preferences, and move Glide to the Trash. You will be prompted for your password."
         alert.addButton(withTitle: "Uninstall")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .critical
         
         let response = alert.runModal()
         if response == .alertFirstButtonReturn {
+            let appPath = Bundle.main.bundlePath
             let script = """
-            do shell script "/bin/sh -c '(launchctl bootout system/com.abhinav.glide-daemon 2>/dev/null || launchctl unload -w /Library/LaunchDaemons/com.abhinav.glide-daemon.plist 2>/dev/null || true); rm -f /Library/LaunchDaemons/com.abhinav.glide-daemon.plist; rm -f /Library/PrivilegedHelperTools/glide-daemon; rm -rf ~/Library/Preferences/com.abhinav.Glide.plist; rm -rf ~/Library/Preferences/com.abhiswrld.Glide.plist;'" with administrator privileges
+            do shell script "/bin/sh -c '(/Library/PrivilegedHelperTools/glide-daemon set 100 2>/dev/null || true); (launchctl bootout system/com.abhinav.glide-daemon 2>/dev/null || launchctl unload -w /Library/LaunchDaemons/com.abhinav.glide-daemon.plist 2>/dev/null || true); rm -f /Library/LaunchDaemons/com.abhinav.glide-daemon.plist; rm -f /Library/PrivilegedHelperTools/glide-daemon; rm -f ~/Library/Preferences/com.abhinav.Glide.plist ~/Library/Preferences/com.abhiswrld.Glide.plist; rm -f /var/root/Library/Preferences/com.abhinav.glide-daemon.plist; if [ -d \"\(appPath)\" ]; then rm -rf \"\(appPath)\"; fi'" with administrator privileges
             """
             
             DispatchQueue.global(qos: .userInitiated).async {
@@ -358,7 +437,7 @@ struct SettingsView: View {
                         if error == nil {
                             NSApp.terminate(nil)
                         } else {
-                            print("Uninstall failed: \\(String(describing: error))")
+                            print("Uninstall failed: \(String(describing: error))")
                         }
                     }
                 }

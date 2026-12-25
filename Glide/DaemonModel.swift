@@ -15,6 +15,7 @@ final class DaemonModel: ObservableObject {
     @Published var limit: Int?
     @Published var lastError: String?
     @Published var isConnected: Bool = false
+    @Published var backendName: String?
 
     private var conn: NSXPCConnection?
 
@@ -40,6 +41,7 @@ final class DaemonModel: ObservableObject {
         conn = nil
         limit = nil
         isConnected = false
+        backendName = nil
     }
 
     private var proxy: GlideDaemonProtocol {
@@ -54,6 +56,18 @@ final class DaemonModel: ObservableObject {
 
     func connect() {
         let p = proxy
+        p.ping { reply in
+            Task { @MainActor in
+                guard let m = DaemonModel.shared else { return }
+                if let openParen = reply.lastIndex(of: "("),
+                   let closeParen = reply.lastIndex(of: ")"),
+                   openParen < closeParen {
+                    m.backendName = String(reply[reply.index(after: openParen)..<closeParen])
+                } else {
+                    m.backendName = "legacy"
+                }
+            }
+        }
         let onReply: (Int) -> Void = { limit in
             Task { @MainActor in
                 guard let m = DaemonModel.shared else { return }

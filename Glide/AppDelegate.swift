@@ -80,6 +80,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if UserDefaults.standard.bool(forKey: "keepLimitOnQuit") {
+            NSLog("[Glide] applicationWillTerminate: keeping charge limit active")
+            return
+        }
         NSLog("[Glide] applicationWillTerminate: restoring charge limit to 100%")
         let group = DispatchGroup()
         group.enter()
@@ -348,11 +352,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             button.title = ""
         } else {
             let isHeatProtecting = UserDefaults.standard.bool(forKey: "isHeatProtecting")
+            let isForceDischarging = UserDefaults.standard.bool(forKey: "isForceDischarging")
+            let isTopUpActive = UserDefaults.standard.bool(forKey: "isTopUpActive")
             let isSailing = UserDefaults.standard.bool(forKey: "isSailing")
             
             var finalTitle = parts.joined(separator: "  ")
             if isHeatProtecting {
                 finalTitle = "🌡️ " + finalTitle
+            } else if isForceDischarging {
+                finalTitle = "↓ " + finalTitle
+            } else if isTopUpActive {
+                finalTitle = "↑ " + finalTitle
             } else if isSailing {
                 finalTitle = "⛵️ " + finalTitle
             }
@@ -473,7 +483,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func symbol(for s: BatterySnapshot) -> String {
-        if s.isCharging { return "battery.100.bolt" }
+        let isTopUpActive = UserDefaults.standard.bool(forKey: "isTopUpActive")
+        let isForceDischarging = UserDefaults.standard.bool(forKey: "isForceDischarging")
+        let primaryRaw = UserDefaults.standard.integer(forKey: "primaryChargeLimit")
+        let primaryLimit = primaryRaw == 0 ? 80 : primaryRaw
+
+        if isForceDischarging { return "battery.50" }
+        if s.isCharging || (isTopUpActive && s.isPluggedIn && !s.isFull) { return "battery.100.bolt" }
+        if s.isPluggedIn && s.percent >= primaryLimit && primaryLimit < 100 { return "battery.100" }
         
         let level: String
         switch s.percent {

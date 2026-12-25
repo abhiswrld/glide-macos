@@ -87,6 +87,12 @@ final class BatteryModel: ObservableObject {
         if s.isPluggedIn != lastPluggedIn {
             if let last = lastPluggedIn, last == true && s.isPluggedIn == false {
                 SmartChargingModel.shared.recordUnplug(chargeLevel: s.percent)
+                if UserDefaults.standard.bool(forKey: "isTopUpActive") {
+                    UserDefaults.standard.set(false, forKey: "isTopUpActive")
+                    let primaryRaw = UserDefaults.standard.integer(forKey: "primaryChargeLimit")
+                    let primary = primaryRaw == 0 ? 80 : primaryRaw
+                    DaemonModel.shared?.setLimit(primary)
+                }
             }
             lastPluggedIn = s.isPluggedIn
             powerChangedAt = Date()
@@ -101,6 +107,7 @@ final class BatteryModel: ObservableObject {
         if !UserDefaults.standard.bool(forKey: "isHeatProtecting") {
             if handleCalibration(s) { return }
             if handleForceDischarge(s) { return }
+            if handleTopUp(s) { return }
             if handleSmartCharging(s) { return }
             handleSailing(s)
         }
@@ -124,11 +131,12 @@ final class BatteryModel: ObservableObject {
         let thresholdRaw = defaults.integer(forKey: "heatProtectionThreshold")
         let threshold = thresholdRaw == 0 ? 35 : thresholdRaw
         let currentTemp = s.temperatureC ?? 0
+        let minPauseLimit = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 ? 60 : 20
+        let pauseLimit = max(minPauseLimit, min(100, s.percent - (s.percent % 5)))
         
         if !isHeatProtecting {
             if currentTemp > Double(threshold) {
                 defaults.set(true, forKey: "isHeatProtecting")
-                let pauseLimit = max(60, s.percent - (s.percent % 5))
                 DaemonModel.shared?.setLimit(pauseLimit)
                 
                 Task { @MainActor in
@@ -155,12 +163,26 @@ final class BatteryModel: ObservableObject {
                 // Restoring the limit is handled seamlessly by handleSailing's failsafe on the next tick!
             } else {
                 // Ensure the pause limit is maintained
-                let pauseLimit = max(60, s.percent - (s.percent % 5))
                 if let currentLimit = DaemonModel.shared?.limit, currentLimit != pauseLimit {
                     DaemonModel.shared?.setLimit(pauseLimit)
                 }
             }
         }
+    }
+
+    private func handleTopUp(_ s: BatterySnapshot) -> Bool {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: "isTopUpActive") else { return false }
+
+        if !s.isPluggedIn {
+            defaults.set(false, forKey: "isTopUpActive")
+            return false
+        }
+
+        if let currentLimit = DaemonModel.shared?.limit, currentLimit != 100 {
+            DaemonModel.shared?.setLimit(100)
+        }
+        return true
     }
     
     private func handleSmartCharging(_ s: BatterySnapshot) -> Bool {
@@ -175,12 +197,6 @@ final class BatteryModel: ObservableObject {
             return false
         }
         
-        guard s.isPluggedIn else {
-            if isSmartPausing { defaults.set(false, forKey: "isSmartPausing") }
-            if defaults.bool(forKey: "isSmartPrecharging") { defaults.set(false, forKey: "isSmartPrecharging") }
-            return false
-        }
-        
         guard let targetDate = smartModel.predictedUnplugTime else {
             if isSmartPausing { defaults.set(false, forKey: "isSmartPausing") }
             if defaults.bool(forKey: "isSmartPrecharging") { defaults.set(false, forKey: "isSmartPrecharging") }
@@ -190,6 +206,27 @@ final class BatteryModel: ObservableObject {
         let timeRemaining = targetDate.timeIntervalSince(Date())
         let primaryLimitRaw = defaults.integer(forKey: "primaryChargeLimit")
         let primaryLimit = primaryLimitRaw == 0 ? 80 : primaryLimitRaw
+
+        if !s.isPluggedIn {
+            if isSmartPausing { defaults.set(false, forKey: "isSmartPausing") }
+            if defaults.bool(forKey: "isSmartPrecharging") { defaults.set(false, forKey: "isSmartPrecharging") }
+            let targetCharge = smartModel.predictedChargeLevel ?? 100
+            if timeRemaining > 0 && timeRemaining <= 5400 && primaryLimit < targetCharge {
+                let now = Date().timeIntervalSince1970
+                let lastNotif = defaults.double(forKey: "lastSmartChargeNotification")
+                if now - lastNotif > 43200 { // 12 hours
+                    defaults.set(now, forKey: "lastSmartChargeNotification")
+                    Task { @MainActor in
+                        NotificationManager.shared.sendNotification(
+                            title: "Plug in your Mac",
+                            body: "Smart Charging is scheduled to begin now to reach \(targetCharge)%.",
+                            identifier: "smartCharge_\(Int(now))"
+                        )
+                    }
+                }
+            }
+            return false
+        }
         
         if timeRemaining > 5400 {
             if defaults.bool(forKey: "isSmartPrecharging") { defaults.set(false, forKey: "isSmartPrecharging") }
@@ -216,21 +253,6 @@ final class BatteryModel: ObservableObject {
             if primaryLimit >= targetCharge {
                 if defaults.bool(forKey: "isSmartPrecharging") { defaults.set(false, forKey: "isSmartPrecharging") }
                 return false
-            }
-            
-            if !s.isPluggedIn {
-                let now = Date().timeIntervalSince1970
-                let lastNotif = defaults.double(forKey: "lastSmartChargeNotification")
-                if now - lastNotif > 43200 { // 12 hours
-                    defaults.set(now, forKey: "lastSmartChargeNotification")
-                    Task { @MainActor in
-                        NotificationManager.shared.sendNotification(
-                            title: "Plug in your Mac",
-                            body: "Smart Charging is scheduled to begin now to reach \(targetCharge)%.",
-                            identifier: "smartCharge_\(Int(now))"
-                        )
-                    }
-                }
             }
             
             // Less than 1.5 hours away, charge to target
