@@ -168,6 +168,7 @@ struct PopoverView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header(s)
                     limitSection(s)
+                    profileBar
                     
                     Button {
                         withAnimation(.spring(duration: 0.3)) {
@@ -499,17 +500,19 @@ struct PopoverView: View {
             }
 
             if primaryChargeLimit < 100 && calibrationPhase == 0 && !isSmartPrecharging && s.isPluggedIn {
-                Button {
-                    withAnimation(.spring(duration: 0.2)) {
-                        if isTopUpActive {
-                            isTopUpActive = false
-                            daemon.setLimit(primaryChargeLimit)
-                        } else {
-                            isTopUpActive = true
-                            daemon.setLimit(100)
+                    Button {
+                        withAnimation(.spring(duration: 0.2)) {
+                            if isTopUpActive {
+                                isTopUpActive = false
+                                UserDefaults.standard.set(false, forKey: "topUpNotified")
+                                daemon.setLimit(primaryChargeLimit)
+                            } else {
+                                isTopUpActive = true
+                                UserDefaults.standard.set(false, forKey: "topUpNotified")
+                                daemon.setLimit(100)
+                            }
                         }
-                    }
-                } label: {
+                    } label: {
                     HStack(spacing: 6) {
                         Image(systemName: isTopUpActive ? "xmark.circle.fill" : "arrow.up.circle.fill")
                             .font(.caption.weight(.semibold))
@@ -555,6 +558,61 @@ struct PopoverView: View {
             }
         }
         .glassCard()
+    }
+
+    private var profileBar: some View {
+        let profiles = license.isPro ? GlideProfile.allCases : GlideProfile.freeCases
+        return Group {
+            if profiles.count <= 3 {
+                HStack(spacing: 6) {
+                    ForEach(profiles) { profile in
+                        profilePill(profile, fillWidth: true)
+                    }
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(profiles) { profile in
+                            profilePill(profile, fillWidth: false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func profilePill(_ profile: GlideProfile, fillWidth: Bool) -> some View {
+        let cfg = profile.config
+        let isActive: Bool = {
+            if cfg.topUp { return isTopUpActive }
+            return !isTopUpActive && primaryChargeLimit == cfg.limit && UserDefaults.standard.string(forKey: "activeProfile") == profile.rawValue
+        }()
+        return Button {
+            withAnimation(.spring(duration: 0.2)) {
+                profile.apply()
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: profile.icon)
+                    .font(.system(size: 11, weight: .semibold))
+                Text(profile.displayName)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: fillWidth ? .infinity : nil)
+            .padding(.horizontal, fillWidth ? 0 : 12)
+            .padding(.vertical, 7)
+            .background(
+                Capsule()
+                    .fill(isActive ? Color.white.opacity(0.16) : Color.white.opacity(0.04))
+            )
+            .overlay(
+                Capsule()
+                    .stroke(isActive ? Color.white.opacity(0.22) : Color.white.opacity(0.06), lineWidth: 0.5)
+            )
+            .foregroundStyle(isActive ? .primary : .secondary)
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Stats
@@ -670,15 +728,32 @@ struct PopoverView: View {
 
                     Spacer()
 
-                    Button("Unlock Pro") {
+                    Button(license.canStartTrial ? "Try 7d Free" : "Unlock Pro") {
                         withAnimation { showActivationSheet = true }
                     }
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(GlideTheme.pink)
+                    .foregroundStyle(license.canStartTrial ? GlideTheme.signalGreen : GlideTheme.pink)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(GlideTheme.pink.opacity(0.12))
+                    .background((license.canStartTrial ? GlideTheme.signalGreen : GlideTheme.pink).opacity(0.14))
                     .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                } else if case .trial(let daysLeft) = license.status {
+                    Text("TRIAL · \(daysLeft)D LEFT")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(GlideTheme.signalGreen)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(GlideTheme.signalGreen.opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+
+                    Spacer()
+
+                    Button("Activate") {
+                        withAnimation { showActivationSheet = true }
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
                     .buttonStyle(.plain)
                 }
             }

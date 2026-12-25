@@ -17,6 +17,9 @@ struct SettingsView: View {
     @StateObject private var licenseManager = LicenseManager.shared
     @State private var showActivationSheet = false
     @State private var isProBadgeHovered = false
+    @State private var copiedDiagnostics = false
+    @State private var expandedProfile: GlideProfile?
+    @State private var profileRevision = 0
     
     @Environment(\.openWindow) private var openWindow
 
@@ -25,6 +28,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 20) {
                 menuBarSection
                 preferencesSection
+                profilesSection
                 hardwareSection
                 aboutSection
                 dangerZoneSection
@@ -216,6 +220,209 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Custom Profiles (Pro)
+
+    private var profilesSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                sectionHeader("Profiles")
+                if !licenseManager.isPro {
+                    Text("PRO")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(GlideTheme.pink)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .background(GlideTheme.pink.opacity(0.15))
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .padding(.bottom, 4)
+                }
+            }
+
+            VStack(spacing: 4) {
+                ForEach(Array(GlideProfile.allCases.enumerated()), id: \.element.id) { index, profile in
+                    if index > 0 { settingsDivider }
+                    profileEditorRow(profile)
+                }
+            }
+            .glassCard()
+            .disabled(!licenseManager.isPro)
+            .opacity(licenseManager.isPro ? 1.0 : 0.6)
+        }
+    }
+
+    private func profileEditorRow(_ profile: GlideProfile) -> some View {
+        let _ = profileRevision
+        let isExpanded = expandedProfile == profile
+        let cfg = profile.config
+        let summary = cfg.topUp ? "Top-Up 100%" : "\(cfg.limit)%"
+
+        return VStack(spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    expandedProfile = isExpanded ? nil : profile
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    settingsIcon(profile.icon, color: profileColor(profile))
+                    Text(profile.label)
+                        .font(.subheadline)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(summary)
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                }
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                VStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Text("Name")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        TextField(
+                            profile.defaultLabel,
+                            text: Binding(
+                                get: { profile.config.name.isEmpty ? profile.defaultLabel : profile.config.name },
+                                set: { newName in
+                                    var next = profile.config
+                                    next.name = String(newName.prefix(14))
+                                    profile.saveConfig(next)
+                                    profileRevision += 1
+                                }
+                            )
+                        )
+                        .textFieldStyle(.plain)
+                        .font(.caption.weight(.semibold))
+                        .multilineTextAlignment(.trailing)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: 120)
+                        .background(Color.white.opacity(0.06))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+
+                    HStack {
+                        Text("Top-Up 100%")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { profile.config.topUp },
+                            set: { on in
+                                var next = profile.config
+                                next.topUp = on
+                                if on { next.limit = 100 }
+                                profile.saveConfig(next)
+                                profileRevision += 1
+                            }
+                        ))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                    }
+
+                    if !profile.config.topUp {
+                        HStack {
+                            Text("Limit")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Stepper(
+                                value: Binding(
+                                    get: { profile.config.limit },
+                                    set: { val in
+                                        var next = profile.config
+                                        next.limit = val
+                                        profile.saveConfig(next)
+                                        profileRevision += 1
+                                    }
+                                ),
+                                in: 60...100,
+                                step: 5
+                            ) {
+                                Text("\(profile.config.limit)%")
+                                    .font(.caption.weight(.bold))
+                                    .monospacedDigit()
+                            }
+                        }
+
+                        HStack {
+                            Text("Sailing Mode")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { profile.config.sailing },
+                                set: { on in
+                                    var next = profile.config
+                                    next.sailing = on
+                                    profile.saveConfig(next)
+                                    profileRevision += 1
+                                }
+                            ))
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
+                            .labelsHidden()
+                        }
+                    }
+
+                    HStack {
+                        Text("Heat Guard")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { profile.config.heatProtection },
+                            set: { on in
+                                var next = profile.config
+                                next.heatProtection = on
+                                profile.saveConfig(next)
+                                profileRevision += 1
+                            }
+                        ))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                    }
+
+                    HStack {
+                        Spacer()
+                        Button("Reset Default") {
+                            profile.resetConfig()
+                            profileRevision += 1
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.leading, 40)
+                .padding(.bottom, 6)
+            }
+        }
+    }
+
+    private func profileColor(_ profile: GlideProfile) -> Color {
+        switch profile {
+        case .desk: return GlideTheme.blue
+        case .travel: return GlideTheme.teal
+        case .preserve: return GlideTheme.signalGreen
+        case .custom1: return GlideTheme.purple
+        case .custom2: return GlideTheme.orange
+        }
+    }
+
     // MARK: - Hardware Diagnostics
 
     private var hardwareSection: some View {
@@ -288,8 +495,55 @@ struct SettingsView: View {
                     }
                     .padding(.vertical, 6)
                 }
+
+                settingsDivider
+
+                Button {
+                    copyDiagnostics()
+                } label: {
+                    HStack(spacing: 12) {
+                        settingsIcon(copiedDiagnostics ? "checkmark" : "doc.on.doc", color: copiedDiagnostics ? GlideTheme.signalGreen : GlideTheme.blue)
+                        Text(copiedDiagnostics ? "Copied Diagnostics" : "Copy Diagnostics")
+                            .font(.subheadline)
+                            .foregroundStyle(copiedDiagnostics ? GlideTheme.signalGreen : .primary)
+                        Spacer()
+                    }
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
             }
             .glassCard()
+        }
+    }
+
+    private func copyDiagnostics() {
+        var size: Int = 0
+        sysctlbyname("hw.model", nil, &size, nil, 0)
+        var modelBuf = [CChar](repeating: 0, count: max(1, size))
+        sysctlbyname("hw.model", &modelBuf, &size, nil, 0)
+        let hwModel = String(cString: modelBuf)
+
+        let s = model.snapshot
+        let limit = UserDefaults.standard.integer(forKey: "primaryChargeLimit")
+        let lines = [
+            "Glide Diagnostics",
+            "Version: \(GlideCore.version)",
+            "macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)",
+            "Hardware: \(hwModel)",
+            "Engine: \(daemon.backendName ?? "unknown")",
+            "Helper Connected: \(daemon.isConnected)",
+            "Battery: \(s.map { "\($0.percent)%" } ?? "—") (pluggedIn=\(s?.isPluggedIn ?? false), charging=\(s?.isCharging ?? false))",
+            "Primary Limit: \(limit == 0 ? 80 : limit)%",
+            "Cycle Count: \(s.map { "\($0.cycleCount)" } ?? "—")",
+            "Health: \(s?.healthPercent.map { "\($0)%" } ?? "—")",
+            "Temperature: \(s?.temperatureC.map { String(format: "%.1f°C", $0) } ?? "—")",
+            "Adapter / System / Battery: \(s?.adapterWatts.map { String(format: "%.1fW", $0) } ?? "—") / \(s?.systemWatts.map { String(format: "%.1fW", $0) } ?? "—") / \(s?.watts.map { String(format: "%.1fW", $0) } ?? "—")",
+        ]
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+        copiedDiagnostics = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            copiedDiagnostics = false
         }
     }
 
@@ -354,18 +608,31 @@ struct SettingsView: View {
                     } else {
                         Group {
                             if isProBadgeHovered {
-                                Button("Deactivate") {
-                                    Task {
-                                        await licenseManager.deactivateLicense()
+                                if case .trial = licenseManager.status {
+                                    Button("Enter Key") {
+                                        showActivationSheet = true
                                     }
+                                    .font(.caption.weight(.bold))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 6)
+                                    .background(GlideTheme.pink.opacity(0.15))
+                                    .foregroundStyle(GlideTheme.pink)
+                                    .clipShape(Capsule())
+                                    .buttonStyle(.plain)
+                                } else {
+                                    Button("Deactivate") {
+                                        Task {
+                                            await licenseManager.deactivateLicense()
+                                        }
+                                    }
+                                    .font(.caption.weight(.bold))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 6)
+                                    .background(Color.red.opacity(0.15))
+                                    .foregroundStyle(.red)
+                                    .clipShape(Capsule())
+                                    .buttonStyle(.plain)
                                 }
-                                .font(.caption.weight(.bold))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 6)
-                                .background(Color.red.opacity(0.15))
-                                .foregroundStyle(.red)
-                                .clipShape(Capsule())
-                                .buttonStyle(.plain)
                             } else {
                                 Text(licenseText)
                                     .font(.subheadline.weight(.heavy))
@@ -496,6 +763,7 @@ struct SettingsView: View {
         switch licenseManager.status {
         case .earlyAdopter: return "Early Adopter"
         case .licensed: return "Pro"
+        case .trial(let days): return "Trial · \(days)d"
         case .unverified: return "Free"
         case .error(let msg): return "Error: \(msg)"
         }
@@ -504,6 +772,7 @@ struct SettingsView: View {
     private var licenseColor: Color {
         switch licenseManager.status {
         case .earlyAdopter, .licensed: return GlideTheme.pink
+        case .trial: return GlideTheme.signalGreen
         case .error: return .red
         case .unverified: return .secondary
         }

@@ -1,5 +1,6 @@
 #!/bin/bash
 set -e
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 APP_NAME="Glide"
 PROJECT_NAME="Glide.xcodeproj"

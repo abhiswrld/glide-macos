@@ -22,6 +22,137 @@ struct ShortTermBatteryEntry: Codable, Identifiable {
     let percent: Int
 }
 
+// MARK: - Power Profiles
+
+struct GlideProfileConfig: Codable, Equatable {
+    var name: String
+    var limit: Int
+    var sailing: Bool
+    var heatProtection: Bool
+    var topUp: Bool
+
+    init(name: String, limit: Int, sailing: Bool, heatProtection: Bool, topUp: Bool) {
+        self.name = name
+        self.limit = limit
+        self.sailing = sailing
+        self.heatProtection = heatProtection
+        self.topUp = topUp
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        self.limit = try c.decode(Int.self, forKey: .limit)
+        self.sailing = try c.decode(Bool.self, forKey: .sailing)
+        self.heatProtection = try c.decode(Bool.self, forKey: .heatProtection)
+        self.topUp = try c.decode(Bool.self, forKey: .topUp)
+    }
+}
+
+enum GlideProfile: String, CaseIterable, Identifiable {
+    case desk, travel, preserve, custom1, custom2
+    var id: String { rawValue }
+
+    var isProOnly: Bool {
+        self == .custom1 || self == .custom2
+    }
+
+    static var freeCases: [GlideProfile] {
+        [.desk, .travel, .preserve]
+    }
+
+    var defaultLabel: String {
+        switch self {
+        case .desk: return "Desk"
+        case .travel: return "Travel"
+        case .preserve: return "Preserve"
+        case .custom1: return "Focus"
+        case .custom2: return "Gaming"
+        }
+    }
+
+    var displayName: String {
+        let trimmed = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? defaultLabel : trimmed
+    }
+
+    var label: String { displayName }
+
+    var icon: String {
+        switch self {
+        case .desk: return "desktopcomputer"
+        case .travel: return "airplane"
+        case .preserve: return "leaf.fill"
+        case .custom1: return "moon.fill"
+        case .custom2: return "flame.fill"
+        }
+    }
+
+    var defaultConfig: GlideProfileConfig {
+        switch self {
+        case .desk:
+            return GlideProfileConfig(name: "Desk", limit: 80, sailing: true, heatProtection: true, topUp: false)
+        case .travel:
+            return GlideProfileConfig(name: "Travel", limit: 100, sailing: false, heatProtection: true, topUp: true)
+        case .preserve:
+            return GlideProfileConfig(name: "Preserve", limit: 60, sailing: false, heatProtection: true, topUp: false)
+        case .custom1:
+            return GlideProfileConfig(name: "Focus", limit: 70, sailing: false, heatProtection: true, topUp: false)
+        case .custom2:
+            return GlideProfileConfig(name: "Gaming", limit: 85, sailing: true, heatProtection: true, topUp: false)
+        }
+    }
+
+    private var storageKey: String { "profileConfig_\(rawValue)" }
+
+    var config: GlideProfileConfig {
+        guard let data = UserDefaults.standard.data(forKey: storageKey),
+              let decoded = try? JSONDecoder().decode(GlideProfileConfig.self, from: data) else {
+            return defaultConfig
+        }
+        return decoded
+    }
+
+    func saveConfig(_ cfg: GlideProfileConfig) {
+        if let data = try? JSONEncoder().encode(cfg) {
+            UserDefaults.standard.set(data, forKey: storageKey)
+        }
+    }
+
+    func resetConfig() {
+        UserDefaults.standard.removeObject(forKey: storageKey)
+    }
+
+    @MainActor
+    func apply() {
+        let defaults = UserDefaults.standard
+        let cfg = config
+        defaults.set(false, forKey: "forceDischargeEnabled")
+        defaults.set(false, forKey: "isForceDischarging")
+        DaemonModel.shared?.setForceDischarge(false)
+
+        if cfg.topUp {
+            defaults.set(true, forKey: "isTopUpActive")
+            defaults.set(false, forKey: "topUpNotified")
+            DaemonModel.shared?.setLimit(100)
+        } else {
+            defaults.set(false, forKey: "isTopUpActive")
+            defaults.set(false, forKey: "topUpNotified")
+            defaults.set(cfg.limit, forKey: "primaryChargeLimit")
+            if LicenseManager.shared.isPro {
+                defaults.set(cfg.heatProtection, forKey: "heatProtectionEnabled")
+                defaults.set(cfg.sailing, forKey: "sailingEnabled")
+                if cfg.sailing {
+                    let lower = max(20, cfg.limit - 5)
+                    defaults.set(lower, forKey: "sailingLowerLimit")
+                }
+            }
+            DaemonModel.shared?.setLimit(cfg.limit)
+        }
+        defaults.set(rawValue, forKey: "activeProfile")
+    }
+}
+
 // MARK: - Battery Model
 
 @MainActor
@@ -136,6 +267,7 @@ final class BatteryModel: ObservableObject {
                 SmartChargingModel.shared.recordUnplug(chargeLevel: s.percent)
                 if UserDefaults.standard.bool(forKey: "isTopUpActive") {
                     UserDefaults.standard.set(false, forKey: "isTopUpActive")
+                    UserDefaults.standard.set(false, forKey: "topUpNotified")
                     let primaryRaw = UserDefaults.standard.integer(forKey: "primaryChargeLimit")
                     let primary = primaryRaw == 0 ? 80 : primaryRaw
                     DaemonModel.shared?.setLimit(primary)
@@ -223,11 +355,23 @@ final class BatteryModel: ObservableObject {
 
         if !s.isPluggedIn {
             defaults.set(false, forKey: "isTopUpActive")
+            defaults.set(false, forKey: "topUpNotified")
             return false
         }
 
         if let currentLimit = DaemonModel.shared?.limit, currentLimit != 100 {
             DaemonModel.shared?.setLimit(100)
+        }
+
+        if (s.isFull || s.percent >= 100), !defaults.bool(forKey: "topUpNotified") {
+            defaults.set(true, forKey: "topUpNotified")
+            Task { @MainActor in
+                NotificationManager.shared.sendNotification(
+                    title: "Top-Up Complete",
+                    body: "Battery reached 100% — ready to unplug.",
+                    identifier: "topUpComplete"
+                )
+            }
         }
         return true
     }
@@ -584,6 +728,28 @@ final class BatteryModel: ObservableObject {
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(entries) else { return }
         try? data.write(to: historyURL, options: .atomic)
+    }
+
+    /// Merges imported CSV entries by calendar day and persists them sorted chronologically.
+    @discardableResult
+    func importHistory(entries incoming: [BatteryHistoryEntry]) -> Int {
+        guard !incoming.isEmpty else { return 0 }
+        let cal = Calendar.current
+        var byDay: [Date: BatteryHistoryEntry] = [:]
+        for existing in history {
+            byDay[cal.startOfDay(for: existing.date)] = existing
+        }
+        var addedOrUpdated = 0
+        for entry in incoming {
+            let day = cal.startOfDay(for: entry.date)
+            if byDay[day] == nil || (byDay[day]?.date ?? .distantPast) <= entry.date {
+                byDay[day] = entry
+                addedOrUpdated += 1
+            }
+        }
+        history = byDay.values.sorted { $0.date < $1.date }
+        Self.saveHistory(history)
+        return addedOrUpdated
     }
 
     private func checkAutoCalibration() {

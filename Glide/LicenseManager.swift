@@ -5,6 +5,7 @@ import Security
 enum LicenseStatus: Equatable {
     case unverified
     case licensed(key: String)
+    case trial(daysLeft: Int)
     case earlyAdopter
     case error(String)
 }
@@ -36,20 +37,29 @@ final class LicenseManager: ObservableObject {
     @Published var status: LicenseStatus = .unverified
     
     var isPro: Bool {
-        if case .licensed = status { return true }
-        if case .earlyAdopter = status { return true }
-        return false
+        switch status {
+        case .licensed, .earlyAdopter, .trial:
+            return true
+        case .unverified, .error:
+            return false
+        }
     }
-    
+
+    var canStartTrial: Bool {
+        return !isPro && loadTrialStart() == nil
+    }
+
     private let serviceName = "com.glide.license"
     private let accountName = "glide_pro_key"
     private let instanceAccountName = "glide_pro_instance_id"
+    private let trialAccountName = "glide_pro_trial_start"
+    private let trialDuration: TimeInterval = 7 * 86400
     
     private init() {
         checkStatus()
     }
     
-    /// Verify stored license on launch
+    /// Verify stored license or active trial on launch
     func checkStatus() {
         if let savedKey = loadKeyFromKeychain() {
             // We have a key, let's validate it in the background
@@ -63,12 +73,25 @@ final class LicenseManager: ObservableObject {
                     print("Validation failed: \(error)")
                 }
             }
+        } else if let trialStart = loadTrialStart() {
+            let elapsed = Date().timeIntervalSince(trialStart)
+            if elapsed < trialDuration {
+                let remaining = max(1, Int(ceil((trialDuration - elapsed) / 86400)))
+                self.status = .trial(daysLeft: remaining)
+            } else {
+                self.status = .unverified
+                disableProFeatures()
+            }
         } else {
-            // No key, default to early adopter or unverified
-            // In a real release, new users are unverified.
             self.status = .unverified
             disableProFeatures()
         }
+    }
+
+    func startTrial() {
+        guard loadTrialStart() == nil else { return }
+        saveTrialStart(Date())
+        self.status = .trial(daysLeft: 7)
     }
     
     private func formEncoded(_ value: String) -> String {
@@ -263,5 +286,36 @@ final class LicenseManager: ObservableObject {
             kSecAttrAccount as String: instanceAccountName
         ]
         SecItemDelete(query as CFDictionary)
+    }
+
+    private func saveTrialStart(_ date: Date) {
+        let data = String(date.timeIntervalSince1970).data(using: .utf8)!
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: serviceName,
+            kSecAttrAccount as String: trialAccountName,
+            kSecValueData as String: data
+        ]
+        SecItemDelete(query as CFDictionary)
+        SecItemAdd(query as CFDictionary, nil)
+    }
+
+    private func loadTrialStart() -> Date? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: serviceName,
+            kSecAttrAccount as String: trialAccountName,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var dataTypeRef: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &dataTypeRef)
+        if status == errSecSuccess,
+           let data = dataTypeRef as? Data,
+           let str = String(data: data, encoding: .utf8),
+           let ts = TimeInterval(str) {
+            return Date(timeIntervalSince1970: ts)
+        }
+        return nil
     }
 }

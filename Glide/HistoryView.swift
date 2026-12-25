@@ -1,5 +1,7 @@
 import SwiftUI
 import Charts
+import AppKit
+import UniformTypeIdentifiers
 import GlideCore
 
 struct HistoryView: View {
@@ -7,6 +9,7 @@ struct HistoryView: View {
 
     @AppStorage("historyTimeRange") private var timeRange: TimeRange = .sixMonths
     @AppStorage("shortHistoryTimeRange") private var shortTimeRange: ShortTimeRange = .sixHours
+    @State private var importMessage: String?
 
     enum ShortTimeRange: String, CaseIterable {
         case twoHours = "2H"
@@ -77,6 +80,51 @@ struct HistoryView: View {
                 rawCapacitySection
                 insightsSection
                 cycleChart
+
+                HStack(spacing: 8) {
+                    Button {
+                        importHistoryCSV()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "square.and.arrow.down")
+                                .font(.caption.weight(.semibold))
+                            Text("Import CSV")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(Color.white.opacity(0.05))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    if !model.history.isEmpty {
+                        Button {
+                            exportHistoryCSV()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.caption.weight(.semibold))
+                                Text("Export CSV")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(Color.white.opacity(0.05))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if let msg = importMessage {
+                    Text(msg)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(GlideTheme.signalGreen)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -469,6 +517,65 @@ struct HistoryView: View {
             }
         }
         .glassCard()
+    }
+
+    private func importHistoryCSV() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.begin { response in
+            guard response == .OK, let url = panel.url,
+                  let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+
+            let isoFrac = ISO8601DateFormatter()
+            isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let isoPlain = ISO8601DateFormatter()
+
+            var parsed: [BatteryHistoryEntry] = []
+            for rawLine in text.split(whereSeparator: \.isNewline) {
+                let cols = rawLine.split(separator: ",", omittingEmptySubsequences: false).map {
+                    String($0).trimmingCharacters(in: .whitespaces)
+                }
+                guard cols.count >= 3,
+                      cols[0].lowercased() != "date",
+                      let date = isoFrac.date(from: cols[0]) ?? isoPlain.date(from: cols[0]),
+                      let health = Int(cols[1]),
+                      let cycles = Int(cols[2]) else { continue }
+                let maxCap = cols.count > 3 ? Int(cols[3]) : nil
+                let designCap = cols.count > 4 ? Int(cols[4]) : nil
+                parsed.append(BatteryHistoryEntry(
+                    date: date,
+                    healthPercent: health,
+                    cycleCount: cycles,
+                    maxCapacity: maxCap,
+                    designCapacity: designCap
+                ))
+            }
+
+            let count = model.importHistory(entries: parsed)
+            importMessage = count > 0 ? "Imported \(count) day\(count == 1 ? "" : "s") of history." : "No valid rows found in CSV."
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                importMessage = nil
+            }
+        }
+    }
+
+    private func exportHistoryCSV() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = "Glide-Battery-History.csv"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            let iso = ISO8601DateFormatter()
+            var lines = ["date,health_percent,cycle_count,max_capacity_mah,design_capacity_mah"]
+            for entry in model.history.sorted(by: { $0.date < $1.date }) {
+                let maxCap = entry.maxCapacity.map(String.init) ?? ""
+                let designCap = entry.designCapacity.map(String.init) ?? ""
+                lines.append("\(iso.string(from: entry.date)),\(entry.healthPercent),\(entry.cycleCount),\(maxCap),\(designCap)")
+            }
+            try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        }
     }
 
     // MARK: - Empty State

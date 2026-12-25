@@ -40,7 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
-        item.button?.action = #selector(togglePopover)
+        item.button?.action = #selector(handleStatusItemClick(_:))
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusItem = item
         DaemonModel.shared = daemon
 
@@ -513,6 +514,127 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         default:     level = "battery.100"
         }
         return level
+    }
+
+    @objc func handleStatusItemClick(_ sender: AnyObject?) {
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || (event.type == .leftMouseUp && event.modifierFlags.contains(.control)) {
+            showQuickMenu()
+        } else {
+            togglePopover(sender)
+        }
+    }
+
+    private func showQuickMenu() {
+        let menu = NSMenu()
+        let defaults = UserDefaults.standard
+        let primaryRaw = defaults.integer(forKey: "primaryChargeLimit")
+        let primaryLimit = primaryRaw == 0 ? 80 : primaryRaw
+        let isTopUp = defaults.bool(forKey: "isTopUpActive")
+        let isFD = defaults.bool(forKey: "isForceDischarging")
+        let pct = model.snapshot?.percent ?? 0
+
+        let statusTitle = NSMenuItem(
+            title: "\(pct)% · \(isTopUp ? "Top-Up 100%" : "Limit \(primaryLimit)%")",
+            action: nil,
+            keyEquivalent: ""
+        )
+        statusTitle.isEnabled = false
+        menu.addItem(statusTitle)
+        menu.addItem(.separator())
+
+        for value in [60, 70, 80, 90, 100] {
+            let item = NSMenuItem(title: "Limit \(value)%", action: #selector(quickSetLimit(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = value
+            item.state = (!isTopUp && primaryLimit == value) ? .on : .off
+            menu.addItem(item)
+        }
+
+        menu.addItem(.separator())
+
+        let topUpItem = NSMenuItem(
+            title: isTopUp ? "Cancel Top-Up" : "Top-Up to 100% Once",
+            action: #selector(quickToggleTopUp),
+            keyEquivalent: ""
+        )
+        topUpItem.target = self
+        menu.addItem(topUpItem)
+
+        let profilesMenu = NSMenu()
+        let availableProfiles = LicenseManager.shared.isPro ? GlideProfile.allCases : GlideProfile.freeCases
+        for p in availableProfiles {
+            let pi = NSMenuItem(title: p.displayName, action: #selector(quickApplyProfile(_:)), keyEquivalent: "")
+            pi.target = self
+            pi.representedObject = p.rawValue
+            profilesMenu.addItem(pi)
+        }
+        let profilesParent = NSMenuItem(title: "Profiles", action: nil, keyEquivalent: "")
+        profilesParent.submenu = profilesMenu
+        menu.addItem(profilesParent)
+
+        if LicenseManager.shared.isPro {
+            let fdItem = NSMenuItem(title: "Force Discharge", action: #selector(quickToggleForceDischarge), keyEquivalent: "")
+            fdItem.target = self
+            fdItem.state = isFD ? .on : .off
+            menu.addItem(fdItem)
+        }
+
+        menu.addItem(.separator())
+
+        let openItem = NSMenuItem(title: "Open Glide", action: #selector(showPopover), keyEquivalent: "")
+        openItem.target = self
+        menu.addItem(openItem)
+
+        let quitItem = NSMenuItem(title: "Quit Glide", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(quitItem)
+
+        if let button = statusItem?.button {
+            if popover.isShown {
+                popover.performClose(nil)
+            }
+            statusItem?.menu = menu
+            button.performClick(nil)
+            statusItem?.menu = nil
+        }
+    }
+
+    @objc private func quickSetLimit(_ sender: NSMenuItem) {
+        let value = sender.tag
+        UserDefaults.standard.set(false, forKey: "isTopUpActive")
+        UserDefaults.standard.set(false, forKey: "topUpNotified")
+        UserDefaults.standard.set(value, forKey: "primaryChargeLimit")
+        daemon.setLimit(value)
+    }
+
+    @objc private func quickToggleTopUp() {
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "isTopUpActive") {
+            defaults.set(false, forKey: "isTopUpActive")
+            defaults.set(false, forKey: "topUpNotified")
+            let raw = defaults.integer(forKey: "primaryChargeLimit")
+            daemon.setLimit(raw == 0 ? 80 : raw)
+        } else {
+            defaults.set(true, forKey: "isTopUpActive")
+            defaults.set(false, forKey: "topUpNotified")
+            daemon.setLimit(100)
+        }
+    }
+
+    @objc private func quickApplyProfile(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let profile = GlideProfile(rawValue: raw) else { return }
+        profile.apply()
+    }
+
+    @objc private func quickToggleForceDischarge() {
+        let defaults = UserDefaults.standard
+        let next = !defaults.bool(forKey: "forceDischargeEnabled")
+        defaults.set(next, forKey: "forceDischargeEnabled")
+        if !next {
+            defaults.set(false, forKey: "isForceDischarging")
+            daemon.setForceDischarge(false)
+        }
     }
 
     @objc func togglePopover(_ sender: AnyObject?) {

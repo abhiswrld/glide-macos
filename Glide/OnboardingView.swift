@@ -579,35 +579,47 @@ struct OnboardingView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Spacer(minLength: 24)
+            Spacer(minLength: 18)
 
-            HStack(spacing: 12) {
-                Button("Maybe Later") {
-                    step = 4
-                }
-                .buttonStyle(.plain)
-                .font(.body.weight(.medium))
-                .frame(width: 140, height: 44)
-                .background(Color.white.opacity(0.08))
-                .clipShape(Capsule())
-                .disabled(isActivating)
-
-                Button(action: activatePro) {
-                    if isActivating {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text("Activate")
-                            .font(.body.weight(.semibold))
+            VStack(spacing: 10) {
+                HStack(spacing: 12) {
+                    Button("Maybe Later") {
+                        step = 4
                     }
+                    .buttonStyle(.plain)
+                    .font(.body.weight(.medium))
+                    .frame(width: 140, height: 44)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(Capsule())
+                    .disabled(isActivating)
+
+                    Button(action: activatePro) {
+                        if isActivating {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("Activate")
+                                .font(.body.weight(.semibold))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: 140, height: 44)
+                    .background(licenseKey.trimmingCharacters(in: .whitespaces).isEmpty ? Color.white.opacity(0.18) : GlideTheme.pink)
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
+                    .disabled(licenseKey.trimmingCharacters(in: .whitespaces).isEmpty || isActivating)
                 }
-                .buttonStyle(.plain)
-                .frame(width: 140, height: 44)
-                .background(licenseKey.trimmingCharacters(in: .whitespaces).isEmpty ? Color.white.opacity(0.18) : GlideTheme.pink)
-                .foregroundStyle(.white)
-                .clipShape(Capsule())
-                .disabled(licenseKey.trimmingCharacters(in: .whitespaces).isEmpty || isActivating)
+
+                if licenseManager.canStartTrial {
+                    Button("Try Pro free for 7 days") {
+                        licenseManager.startTrial()
+                        step = 4
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(GlideTheme.signalGreen)
+                }
             }
-            .padding(.bottom, 38)
+            .padding(.bottom, 30)
         }
         .padding(.horizontal, 32)
         .onChange(of: licenseManager.status) { _, newStatus in

@@ -88,6 +88,26 @@ struct LicenseActivationView: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(licenseKey.trimmingCharacters(in: .whitespaces).isEmpty || isActivating)
             }
+
+            if licenseManager.canStartTrial {
+                Button {
+                    licenseManager.startTrial()
+                    onDismiss()
+                } label: {
+                    Text("Start 7-Day Free Trial")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(GlideTheme.signalGreen)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(GlideTheme.signalGreen.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+
+            Link("Get a license ($5 once) ↗", destination: URL(string: "https://glide-macos.vercel.app/#pricing")!)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(16)
         .glassCard()
