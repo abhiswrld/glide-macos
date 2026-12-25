@@ -3,6 +3,11 @@ import { motion, useScroll, useTransform, useSpring, AnimatePresence } from 'fra
 import { ArrowUpRight, Plus } from 'lucide-react'
 import InteractivePopover from './components/InteractivePopover'
 import ChargeStory from './components/ChargeStory'
+import {
+  ChargeLimitShowcase,
+  ProtectionShowcase,
+  HistoryShowcase,
+} from './components/InteractiveShowcase'
 import './index.css'
 
 const RELEASE_DMG_URL =
@@ -14,20 +19,47 @@ const SHOWCASE_TABS = [
   {
     id: 'limit',
     label: 'Charge Limit',
-    line: 'Cap charging anywhere from 60% to 100%. Works on macOS Sequoia, Tahoe, and macOS 27.',
-    images: ['/shot1-stats.png', '/shot2-limit.png'],
+    line: 'Customize your menu bar readout, scroll to nudge the limit ±5%, rename 5 profiles, and run global shortcuts.',
+    component: ChargeLimitShowcase,
   },
   {
     id: 'protection',
     label: 'Protection',
-    line: 'Pause charging when things get hot, sail between two limits, discharge on AC, or calibrate.',
-    images: ['/shot3-features.png'],
+    line: 'Dial in custom Sailing hysteresis, simulate Heat Protection pause thresholds, and schedule Smart Charging lead times.',
+    component: ProtectionShowcase,
   },
   {
     id: 'history',
     label: 'History',
-    line: 'Watch charge levels over the last 2–12 hours alongside cycle count, temperature, and health.',
-    images: ['/shot5-chart.png', '/shot4-health.png'],
+    line: 'Inspect live wattage, temperature, and level curves across recent sessions, health trends, and smart alerts.',
+    component: HistoryShowcase,
+  },
+]
+
+const DETAIL_ITEMS = [
+  {
+    title: 'Menu bar controls',
+    desc: 'Pick icon only, %, W, °C, or ETA — and scroll directly on the menu bar icon to nudge your limit ±5%.',
+  },
+  {
+    title: '5 custom profiles',
+    desc: 'Rename and tune Desk, Travel, Preserve, Focus, and Gaming presets straight from Settings.',
+  },
+  {
+    title: 'Global shortcuts',
+    desc: 'Trigger Top-Up 100%, Force Discharge, profile switching, or the popover from anywhere without Accessibility prompts.',
+  },
+  {
+    title: 'Charging sessions',
+    desc: 'Live wattage and temperature curves with peak readings and a rolling log of your recent charges.',
+  },
+  {
+    title: 'Smart alerts',
+    desc: 'Optional low-battery reminders, unplugged thermal alerts, and battery-health drop notifications.',
+  },
+  {
+    title: 'Shortcuts & CSV backup',
+    desc: 'Native macOS Shortcuts App Intents plus one-click CSV export and import if you ever reset your Mac.',
   },
 ]
 
@@ -35,6 +67,10 @@ const FAQS = [
   {
     q: 'Which Macs and macOS versions work?',
     a: 'macOS 15 Sequoia, macOS 26 Tahoe, and macOS 27 on Apple Silicon (and supported Intel Macs).',
+  },
+  {
+    q: 'Is there a free Pro trial?',
+    a: 'Yes. Start a 7-day Pro trial right inside Glide with no account or credit card required.',
   },
   {
     q: 'Does it work while my Mac sleeps?',
@@ -124,7 +160,7 @@ export default function App() {
               <h1 className="hero-headline">
                 Battery care
                 <br />
-                for <em>Mac.</em>
+                for your <em>Mac.</em>
               </h1>
 
               <p className="hero-lead">
@@ -142,7 +178,7 @@ export default function App() {
                 </a>
               </div>
 
-              <div className="hero-meta">macOS 15, 26 &amp; 27 · Apple Silicon &amp; Intel</div>
+              <div className="hero-meta">macOS 15, 26 &amp; 27 · Apple Silicon &amp; Intel · 7-day Pro trial</div>
             </motion.div>
 
             <motion.div
@@ -192,17 +228,13 @@ export default function App() {
               <AnimatePresence mode="wait">
                 <motion.div
                   key={showcase.id}
-                  initial={{ opacity: 0, y: 14, scale: 0.985 }}
+                  initial={{ opacity: 0, y: 14, scale: 0.99 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -10, scale: 0.985 }}
-                  transition={{ duration: 0.28, ease: [0.19, 1, 0.22, 1] }}
-                  className={`showcase-shots ${showcase.images.length === 1 ? 'single' : 'pair'}`}
+                  exit={{ opacity: 0, y: -10, scale: 0.99 }}
+                  transition={{ duration: 0.26, ease: [0.19, 1, 0.22, 1] }}
+                  className="showcase-interactive-wrap"
                 >
-                  {showcase.images.map((src) => (
-                    <div key={src} className="shot-pedestal">
-                      <img src={src} alt={`Glide ${showcase.label}`} loading="lazy" />
-                    </div>
-                  ))}
+                  <showcase.component />
                 </motion.div>
               </AnimatePresence>
 
@@ -222,6 +254,20 @@ export default function App() {
           </div>
         </section>
 
+        {/* Clean feature details */}
+        <section className="details-section">
+          <div className="container">
+            <div className="details-grid">
+              {DETAIL_ITEMS.map((item) => (
+                <div key={item.title} className="detail-item">
+                  <h3>{item.title}</h3>
+                  <p>{item.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
         {/* Pricing */}
         <section id="pricing" className="pricing-section">
           <div className="container">
@@ -234,10 +280,10 @@ export default function App() {
                   <span className="price-num tabular">$0</span>
                 </div>
                 <ul className="price-items">
-                  <li>Charge limits (60%–100%)</li>
-                  <li>Live battery stats &amp; wattage</li>
-                  <li>History charts</li>
-                  <li>Open source on GitHub</li>
+                  <li>Charge limits (60%–100%) &amp; Top-Up once</li>
+                  <li>Live power flow, ETA &amp; session graphs</li>
+                  <li>Menu bar stats, scroll gesture &amp; shortcuts</li>
+                  <li>History charts, Insights &amp; CSV backup</li>
                 </ul>
                 <div className="price-action">
                   <a href={RELEASE_DMG_URL} className="cta-pill outline">
@@ -253,11 +299,11 @@ export default function App() {
                   <span className="price-num tabular">$5</span>
                 </div>
                 <ul className="price-items">
-                  <li>Everything in Free</li>
-                  <li>Sailing Mode &amp; Heat Protection</li>
-                  <li>Smart Charging Schedule</li>
-                  <li>Force Discharge &amp; Calibration</li>
-                  <li>Custom menu bar icons &amp; MagSafe LED</li>
+                  <li>Everything in Free · 7-day free trial</li>
+                  <li>Sailing Mode with custom hysteresis</li>
+                  <li>Heat Protection &amp; Smart Charging lead time</li>
+                  <li>5 renameable custom profiles</li>
+                  <li>Force Discharge, Calibration &amp; MagSafe LED</li>
                 </ul>
                 <div className="price-action">
                   <a

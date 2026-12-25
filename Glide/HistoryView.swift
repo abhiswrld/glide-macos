@@ -9,7 +9,14 @@ struct HistoryView: View {
 
     @AppStorage("historyTimeRange") private var timeRange: TimeRange = .sixMonths
     @AppStorage("shortHistoryTimeRange") private var shortTimeRange: ShortTimeRange = .sixHours
+    @AppStorage("temperatureUnit") private var temperatureUnit: String = "C"
     @State private var importMessage: String?
+    @State private var sessionMetric: SessionMetric = .watts
+
+    enum SessionMetric: String, CaseIterable {
+        case watts = "Watts"
+        case temp = "Temp"
+    }
 
     enum ShortTimeRange: String, CaseIterable {
         case twoHours = "2H"
@@ -67,6 +74,8 @@ struct HistoryView: View {
                 }
                 
                 shortTermChart
+
+                chargingSessionCard
                 
                 Divider().background(Color.white.opacity(0.1))
                 
@@ -196,6 +205,163 @@ struct HistoryView: View {
                 .glassCard()
             }
         }
+    }
+
+    // MARK: - Live Charging Session Card
+
+    private var activeOrLatestSession: ChargingSession? {
+        model.currentSession ?? model.recentSessions.first
+    }
+
+    private func displayTemp(_ c: Double) -> Double {
+        temperatureUnit == "F" ? c * 9.0 / 5.0 + 32.0 : c
+    }
+
+    private var chargingSessionCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center) {
+                HStack(spacing: 6) {
+                    Label("Charging Session", systemImage: "waveform.path.ecg")
+                        .font(.subheadline.weight(.semibold))
+                    if model.currentSession != nil {
+                        Text("LIVE")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(GlideTheme.signalGreen)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(GlideTheme.signalGreen.opacity(0.15))
+                            .clipShape(Capsule())
+                    }
+                }
+                Spacer()
+                HStack(spacing: 2) {
+                    ForEach(SessionMetric.allCases, id: \.rawValue) { metric in
+                        Button {
+                            sessionMetric = metric
+                        } label: {
+                            Text(metric.rawValue)
+                                .font(.system(size: 10, weight: .semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(sessionMetric == metric ? Color.white.opacity(0.15) : Color.clear)
+                                )
+                                .foregroundStyle(sessionMetric == metric ? .primary : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(2)
+                .background(Color.white.opacity(0.05))
+                .clipShape(Capsule())
+            }
+
+            if let session = activeOrLatestSession {
+                let peakTempStr = session.peakTempC > 0
+                    ? String(format: "%.1f°%@", displayTemp(session.peakTempC), temperatureUnit)
+                    : "—"
+                let summary = "\(session.startPercent)% → \(session.endPercent)% · \(session.durationMinutes)m · peak \(peakTempStr)"
+                Text(summary)
+                    .font(.caption.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+
+                if session.points.count >= 2 {
+                    let accent = sessionMetric == .watts ? GlideTheme.signalGreen : GlideTheme.orange
+                    Chart(session.points) { point in
+                        let value = sessionMetric == .watts
+                            ? point.watts
+                            : displayTemp(point.tempC ?? 0)
+                        LineMark(
+                            x: .value("Time", point.date),
+                            y: .value(sessionMetric.rawValue, value)
+                        )
+                        .foregroundStyle(accent)
+                        .lineStyle(StrokeStyle(lineWidth: 2))
+
+                        AreaMark(
+                            x: .value("Time", point.date),
+                            y: .value(sessionMetric.rawValue, value)
+                        )
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [accent.opacity(0.22), accent.opacity(0.0)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    }
+                    .chartYAxis {
+                        AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
+                            AxisValueLabel {
+                                let v = value.as(Double.self) ?? 0
+                                Text(sessionMetric == .watts ? "\(Int(v))W" : "\(Int(v))°")
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.secondary)
+                            }
+                            AxisGridLine()
+                                .foregroundStyle(Color.white.opacity(0.06))
+                        }
+                    }
+                    .chartXAxis {
+                        AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                            AxisValueLabel {
+                                if let d = value.as(Date.self) {
+                                    Text(d, format: .dateTime.hour().minute())
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .frame(height: 110)
+                } else {
+                    Text("Collecting samples…")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                }
+
+                if !model.recentSessions.isEmpty {
+                    insightDivider
+                    VStack(spacing: 4) {
+                        ForEach(model.recentSessions.prefix(4)) { entry in
+                            HStack(spacing: 6) {
+                                Text(entry.startedAt, format: .dateTime.month(.abbreviated).day().hour().minute())
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                Spacer()
+                                Text("\(entry.startPercent)% → \(entry.endPercent)%")
+                                    .font(.caption2.weight(.semibold))
+                                    .monospacedDigit()
+                                Text("· \(entry.durationMinutes)m")
+                                    .font(.caption2)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                Text(String(format: "· %.0fW", entry.peakWatts))
+                                    .font(.caption2)
+                                    .monospacedDigit()
+                                    .foregroundStyle(GlideTheme.signalGreen)
+                            }
+                        }
+                    }
+                }
+            } else {
+                VStack(spacing: 4) {
+                    Text("No charging sessions recorded yet")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Text("Plug in to record live wattage and temperature curves.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+            }
+        }
+        .glassCard()
     }
 
     // MARK: - Time Range Picker

@@ -3,12 +3,12 @@
     <channel>
         <title>Glide</title>
         <item>
-            <title>2.4.0</title>
-            <pubDate>Fri, 25 Dec 2026 12:46:34 -0800</pubDate>
-            <sparkle:version>15</sparkle:version>
-            <sparkle:shortVersionString>2.4.0</sparkle:shortVersionString>
+            <title>2.5.0</title>
+            <pubDate>Fri, 25 Dec 2026 14:29:11 -0800</pubDate>
+            <sparkle:version>16</sparkle:version>
+            <sparkle:shortVersionString>2.5.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/abhiswrld/glide-macos/releases/download/v2.4.0/Glide.dmg" length="3971255" type="application/octet-stream" sparkle:edSignature="2YHGRuDGGEhR/ECCvHaLLIpCelnRoeYIvFSYWcZYemi4mlP/bWUewGrZuesQoqQvSVWfrmc40HoLeVW/d9LqDw=="/>
+            <enclosure url="https://github.com/abhiswrld/glide-macos/releases/download/v2.5.0/Glide.dmg" length="6001133" type="application/octet-stream" sparkle:edSignature="HfWX9Nu//whNJ/StznRDoDoWpTN4xNeNMqVmhh0/d8SKdE1WMBvzkJ+TLNzl+OIPEVwYhXgJS2cYCH63d/LTBw=="/>
         </item>
     </channel>
 </rss>

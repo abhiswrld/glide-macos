@@ -20,11 +20,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var onboardingWindow: NSWindow?
     private var dashboardWindow: NSWindow?
     private var eventMonitor: Any?
+    private var scrollMonitor: Any?
+    private var scrollAccumulator: CGFloat = 0
+    private var scrollFlashTimer: Timer?
+    private var scrollFlashText: String?
 
     // Read user preferences
     @AppStorage("menuBarIcon") private var menuBarIcon: String = "standard"
     @AppStorage("showTempInMenuBar") private var showTempInMenuBar: Bool = false
     @AppStorage("showPercentInMenuBar") private var showPercentInMenuBar: Bool = true
+    @AppStorage("showWattsInMenuBar") private var showWattsInMenuBar: Bool = false
+    @AppStorage("showETAInMenuBar") private var showETAInMenuBar: Bool = false
+    @AppStorage("menuBarScrollLimitEnabled") private var menuBarScrollLimitEnabled: Bool = true
     @AppStorage("temperatureUnit") private var temperatureUnit: String = "C"
     @AppStorage("hideDockIcon") private var hideDockIcon: Bool = false
 
@@ -61,11 +68,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         model.start()
 
         // Observe settings changes to update menu bar immediately
+        UserDefaults.standard.register(defaults: [
+            "menuBarScrollLimitEnabled": true,
+            "lowBatteryAlertThreshold": 20,
+            "thermalAlertThreshold": 40,
+            "healthDropAlertEnabled": true,
+            "smartPrechargeLeadMinutes": 90,
+            "sailingDelta": 5
+        ])
         UserDefaults.standard.addObserver(self, forKeyPath: "menuBarIcon", context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: "showTempInMenuBar", context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: "showPercentInMenuBar", context: nil)
+        UserDefaults.standard.addObserver(self, forKeyPath: "showWattsInMenuBar", context: nil)
+        UserDefaults.standard.addObserver(self, forKeyPath: "showETAInMenuBar", context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: "temperatureUnit", context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: "hideDockIcon", context: nil)
+
+        installScrollMonitor()
+        setupShortcuts()
         
         updateActivationPolicy()
         
@@ -83,6 +103,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let scrollMonitor {
+            NSEvent.removeMonitor(scrollMonitor)
+            self.scrollMonitor = nil
+        }
+        ShortcutManager.shared.stop()
         if UserDefaults.standard.bool(forKey: "keepLimitOnQuit") {
             NSLog("[Glide] applicationWillTerminate: keeping charge limit active")
             return
@@ -330,6 +355,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let iconStyle = UserDefaults.standard.string(forKey: "menuBarIcon") ?? "standard"
         let showTemp = UserDefaults.standard.bool(forKey: "showTempInMenuBar")
         let showPercent = UserDefaults.standard.bool(forKey: "showPercentInMenuBar")
+        let showWatts = UserDefaults.standard.bool(forKey: "showWattsInMenuBar")
+        let showETA = UserDefaults.standard.bool(forKey: "showETAInMenuBar")
         let tempUnit = UserDefaults.standard.string(forKey: "temperatureUnit") ?? "C"
 
         // Set icon based on style
@@ -346,11 +373,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             }
         }
 
+        if let flash = scrollFlashText {
+            button.title = " " + flash
+            return
+        }
+
         // Build title string
         var parts: [String] = []
         
         if showPercent {
             parts.append("\(s.percent)%")
+        }
+
+        if showWatts, let watts = s.watts, abs(watts) >= 0.5 {
+            parts.append(String(format: "%.0fW", abs(watts)))
         }
 
         if showTemp, let tempC = s.temperatureC {
@@ -359,6 +395,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             } else {
                 parts.append(String(format: "%.1f°C", tempC))
             }
+        }
+
+        if showETA, let compactETA = model.compactETAToLimit {
+            parts.append(compactETA)
         }
 
         if parts.isEmpty {
@@ -628,12 +668,102 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     @objc private func quickToggleForceDischarge() {
+        guard LicenseManager.shared.isPro else { return }
         let defaults = UserDefaults.standard
         let next = !defaults.bool(forKey: "forceDischargeEnabled")
         defaults.set(next, forKey: "forceDischargeEnabled")
         if !next {
             defaults.set(false, forKey: "isForceDischarging")
             daemon.setForceDischarge(false)
+        }
+    }
+
+    private func setupShortcuts() {
+        ShortcutManager.shared.onAction = { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .toggleTopUp:
+                self.quickToggleTopUp()
+                let isTopUp = UserDefaults.standard.bool(forKey: "isTopUpActive")
+                self.flashMenuBarText(isTopUp ? "Top-Up 100%" : "Limit restored")
+            case .toggleForceDischarge:
+                guard LicenseManager.shared.isPro else { return }
+                self.quickToggleForceDischarge()
+                let fd = UserDefaults.standard.bool(forKey: "forceDischargeEnabled")
+                self.flashMenuBarText(fd ? "Discharging" : "Discharge off")
+            case .cycleProfile:
+                let list = LicenseManager.shared.isPro ? GlideProfile.allCases : GlideProfile.freeCases
+                let currentRaw = UserDefaults.standard.string(forKey: "activeProfile")
+                let nextIndex: Int
+                if let currentRaw, let idx = list.firstIndex(where: { $0.rawValue == currentRaw }) {
+                    nextIndex = (idx + 1) % list.count
+                } else {
+                    nextIndex = 0
+                }
+                let next = list[nextIndex]
+                next.apply()
+                self.flashMenuBarText(next.displayName)
+            case .openPopover:
+                self.togglePopover(self.statusItem?.button)
+            }
+        }
+        ShortcutManager.shared.start()
+    }
+
+    private func installScrollMonitor() {
+        scrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self else { return }
+            guard UserDefaults.standard.bool(forKey: "menuBarScrollLimitEnabled") else { return }
+            guard let button = self.statusItem?.button,
+                  let window = button.window else { return }
+            let buttonRect = window.convertToScreen(button.convert(button.bounds, to: nil))
+            guard buttonRect.contains(NSEvent.mouseLocation) else { return }
+            Task { @MainActor in
+                self.handleMenuBarScroll(deltaY: event.scrollingDeltaY, hasPrecise: event.hasPreciseScrollingDeltas)
+            }
+        }
+    }
+
+    private func handleMenuBarScroll(deltaY: CGFloat, hasPrecise: Bool) {
+        let threshold: CGFloat = hasPrecise ? 14.0 : 0.5
+        scrollAccumulator += deltaY
+        guard abs(scrollAccumulator) >= threshold else { return }
+
+        let step = scrollAccumulator > 0 ? 5 : -5
+        scrollAccumulator = 0
+
+        let defaults = UserDefaults.standard
+        let currentRaw = defaults.integer(forKey: "primaryChargeLimit")
+        let current = currentRaw == 0 ? 80 : currentRaw
+        let minLimit = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 ? 60 : 20
+        let next = max(minLimit, min(100, current + step))
+        guard next != current else { return }
+
+        defaults.set(false, forKey: "isTopUpActive")
+        defaults.set(false, forKey: "topUpNotified")
+        defaults.set(next, forKey: "primaryChargeLimit")
+        if defaults.bool(forKey: "sailingEnabled") {
+            let delta = max(3, min(20, defaults.integer(forKey: "sailingDelta") == 0 ? 5 : defaults.integer(forKey: "sailingDelta")))
+            defaults.set(max(20, next - delta), forKey: "sailingLowerLimit")
+        }
+        daemon.setLimit(next)
+        flashMenuBarText("Limit \(next)%")
+    }
+
+    private func flashMenuBarText(_ text: String) {
+        scrollFlashTimer?.invalidate()
+        scrollFlashText = text
+        if let s = model.snapshot {
+            updateStatusItem(s)
+        }
+        scrollFlashTimer = Timer.scheduledTimer(withTimeInterval: 1.4, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.scrollFlashText = nil
+                if let s = self.model.snapshot {
+                    self.updateStatusItem(s)
+                }
+            }
         }
     }
 

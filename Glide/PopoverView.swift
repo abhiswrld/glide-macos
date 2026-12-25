@@ -73,6 +73,7 @@ struct PopoverView: View {
 
     @AppStorage("sailingEnabled") private var sailingEnabled: Bool = false
     @AppStorage("sailingLowerLimit") private var sailingLowerLimit: Int = 75
+    @AppStorage("sailingDelta") private var sailingDelta: Int = 5
     @AppStorage("isSailing") private var isSailing: Bool = false
     @AppStorage("smartChargingEnabled") private var smartChargingEnabled: Bool = false
     @AppStorage("isSmartPausing") private var isSmartPausing: Bool = false
@@ -880,41 +881,64 @@ struct PopoverView: View {
                         .frame(height: 0.5)
                         .padding(.leading, 40)
 
-                    
-                    HStack {
-                        Spacer().frame(width: 40)
-                        
-                        let userLimit = primaryChargeLimit
-                        let opt1 = max(20, userLimit - 5)
-                        let opt2 = max(20, userLimit - 10)
-                        
-                        HStack(spacing: 0) {
-                            ForEach([opt1, opt2], id: \.self) { opt in
-                                Button {
-                                    withAnimation(.spring(duration: 0.2)) {
-                                        sailingLowerLimit = opt
+                    VStack(spacing: 8) {
+                        HStack {
+                            Spacer().frame(width: 40)
+                            Text("Range \(max(20, primaryChargeLimit - sailingDelta))% – \(primaryChargeLimit)%")
+                                .font(.caption.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(GlideTheme.blue)
+                            Spacer()
+                            Stepper(
+                                "",
+                                value: Binding(
+                                    get: { max(3, min(20, sailingDelta)) },
+                                    set: { val in
+                                        sailingDelta = val
+                                        sailingLowerLimit = max(20, primaryChargeLimit - val)
                                     }
-                                } label: {
-                                    Text("\(opt)%")
-                                        .font(.caption.weight(.semibold))
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 6)
-                                        .background(
-                                            Capsule()
-                                                .fill(sailingLowerLimit == opt ? GlideTheme.blue : Color.clear)
-                                        )
-                                        .foregroundStyle(sailingLowerLimit == opt ? .white : .secondary)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
+                                ),
+                                in: 3...20,
+                                step: 1
+                            )
+                            .labelsHidden()
+                            .controlSize(.small)
                         }
-                        .padding(3)
-                        .background(Color.white.opacity(0.08))
-                        .clipShape(Capsule())
+
+                        HStack {
+                            Spacer().frame(width: 40)
+                            HStack(spacing: 0) {
+                                ForEach([5, 10, 15], id: \.self) { delta in
+                                    Button {
+                                        withAnimation(.spring(duration: 0.2)) {
+                                            sailingDelta = delta
+                                            sailingLowerLimit = max(20, primaryChargeLimit - delta)
+                                        }
+                                    } label: {
+                                        Text("−\(delta)%")
+                                            .font(.caption.weight(.semibold))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 5)
+                                            .background(
+                                                Capsule()
+                                                    .fill(sailingDelta == delta ? GlideTheme.blue : Color.clear)
+                                            )
+                                            .foregroundStyle(sailingDelta == delta ? .white : .secondary)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(3)
+                            .background(Color.white.opacity(0.08))
+                            .clipShape(Capsule())
+                        }
                     }
                     .padding(.top, 4)
                     .padding(.bottom, 12)
+                    .onChange(of: primaryChargeLimit) { _, newLimit in
+                        sailingLowerLimit = max(20, newLimit - max(3, min(20, sailingDelta)))
+                    }
                 }
 
                 Rectangle()

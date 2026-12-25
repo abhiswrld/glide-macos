@@ -8,18 +8,29 @@ struct SettingsView: View {
 
     @AppStorage("menuBarIcon") private var menuBarIcon: String = "standard"
     @AppStorage("showTempInMenuBar") private var showTempInMenuBar: Bool = false
+    @AppStorage("showWattsInMenuBar") private var showWattsInMenuBar: Bool = false
+    @AppStorage("showETAInMenuBar") private var showETAInMenuBar: Bool = false
+    @AppStorage("menuBarScrollLimitEnabled") private var menuBarScrollLimitEnabled: Bool = true
     @AppStorage("temperatureUnit") private var temperatureUnit: String = "C"
     @AppStorage("systemNotifications") private var systemNotifications: Bool = true
+    @AppStorage("lowBatteryAlertEnabled") private var lowBatteryAlertEnabled: Bool = false
+    @AppStorage("lowBatteryAlertThreshold") private var lowBatteryAlertThreshold: Int = 20
+    @AppStorage("thermalAlertEnabled") private var thermalAlertEnabled: Bool = false
+    @AppStorage("thermalAlertThreshold") private var thermalAlertThreshold: Int = 40
+    @AppStorage("healthDropAlertEnabled") private var healthDropAlertEnabled: Bool = true
     @AppStorage("launchAtLogin") private var launchAtLogin: Bool = false
     @AppStorage("keepLimitOnQuit") private var keepLimitOnQuit: Bool = false
     @AppStorage("magsafeLEDMode") private var magsafeLEDMode: String = "system"
     
     @StateObject private var licenseManager = LicenseManager.shared
+    @ObservedObject private var shortcutManager = ShortcutManager.shared
     @State private var showActivationSheet = false
     @State private var isProBadgeHovered = false
     @State private var copiedDiagnostics = false
     @State private var expandedProfile: GlideProfile?
     @State private var profileRevision = 0
+    @State private var recordingShortcut: GlideShortcutAction?
+    @State private var keyMonitor: Any?
     
     @Environment(\.openWindow) private var openWindow
 
@@ -27,6 +38,8 @@ struct SettingsView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
                 menuBarSection
+                shortcutsSection
+                alertsSection
                 preferencesSection
                 profilesSection
                 hardwareSection
@@ -56,6 +69,9 @@ struct SettingsView: View {
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: showActivationSheet)
+        .onDisappear {
+            stopRecordingShortcut()
+        }
     }
 
 
@@ -123,6 +139,241 @@ struct SettingsView: View {
                     iconColor: GlideTheme.orange,
                     label: "Show Temp in Menu Bar",
                     isOn: $showTempInMenuBar
+                )
+
+                settingsDivider
+
+                settingsToggleRow(
+                    icon: "bolt.fill",
+                    iconColor: GlideTheme.teal,
+                    label: "Show Watts in Menu Bar",
+                    isOn: $showWattsInMenuBar
+                )
+
+                settingsDivider
+
+                settingsToggleRow(
+                    icon: "timer",
+                    iconColor: GlideTheme.blue,
+                    label: "Show ETA to Limit",
+                    isOn: $showETAInMenuBar
+                )
+
+                settingsDivider
+
+                settingsToggleRow(
+                    icon: "arrow.up.and.down.circle",
+                    iconColor: GlideTheme.signalGreen,
+                    label: "Scroll Icon for Limit (±5%)",
+                    isOn: $menuBarScrollLimitEnabled
+                )
+            }
+            .glassCard()
+        }
+    }
+
+    // MARK: - Global Keyboard Shortcuts
+
+    private var shortcutsSection: some View {
+        let _ = shortcutManager.revision
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                sectionHeader("Shortcuts")
+                Spacer()
+                Button("Defaults") {
+                    shortcutManager.enableDefaults()
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(GlideTheme.blue)
+                .buttonStyle(.plain)
+                .padding(.bottom, 4)
+
+                Text("·")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .padding(.bottom, 4)
+
+                Button("Clear") {
+                    stopRecordingShortcut()
+                    shortcutManager.clearAll()
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+                .padding(.bottom, 4)
+            }
+
+            VStack(spacing: 4) {
+                ForEach(Array(GlideShortcutAction.allCases.enumerated()), id: \.element.id) { index, action in
+                    if index > 0 { settingsDivider }
+                    let locked = action.isProOnly && !licenseManager.isPro
+                    let isRecording = recordingShortcut == action
+                    let combo = shortcutManager.combo(for: action)
+
+                    HStack(spacing: 10) {
+                        settingsIcon(action.icon, color: locked ? .secondary : GlideTheme.teal)
+                        Text(action.label)
+                            .font(.subheadline)
+                            .lineLimit(1)
+                        if locked {
+                            Text("PRO")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(GlideTheme.pink)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 2)
+                                .background(GlideTheme.pink.opacity(0.15))
+                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                        }
+                        Spacer()
+                        Button {
+                            if isRecording {
+                                stopRecordingShortcut()
+                            } else {
+                                startRecordingShortcut(for: action)
+                            }
+                        } label: {
+                            Text(isRecording ? "Press keys…" : (combo?.displayString ?? "Record"))
+                                .font(.caption.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(isRecording ? GlideTheme.signalGreen : (combo != nil ? .primary : .secondary))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(isRecording ? GlideTheme.signalGreen.opacity(0.16) : Color.white.opacity(0.08))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .stroke(isRecording ? GlideTheme.signalGreen.opacity(0.45) : Color.white.opacity(0.08), lineWidth: 0.6)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(locked)
+
+                        if combo != nil && !isRecording && !locked {
+                            Button {
+                                shortcutManager.setCombo(nil, for: action)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 5)
+                    .opacity(locked ? 0.6 : 1.0)
+                }
+            }
+            .glassCard()
+        }
+    }
+
+    private func startRecordingShortcut(for action: GlideShortcutAction) {
+        stopRecordingShortcut()
+        recordingShortcut = action
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { // Escape
+                self.stopRecordingShortcut()
+                return nil
+            }
+            if event.keyCode == 51 { // Delete clears
+                self.shortcutManager.setCombo(nil, for: action)
+                self.stopRecordingShortcut()
+                return nil
+            }
+            let mods = GlideKeyCombo.carbonModifiers(from: event.modifierFlags)
+            guard mods != 0 else { return nil } // Require at least one modifier key
+            let combo = GlideKeyCombo(keyCode: UInt32(event.keyCode), modifiers: mods)
+            self.shortcutManager.setCombo(combo, for: action)
+            self.stopRecordingShortcut()
+            return nil
+        }
+    }
+
+    private func stopRecordingShortcut() {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+        recordingShortcut = nil
+    }
+
+    // MARK: - Smart Alerts
+
+    private var alertsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("Smart Alerts")
+
+            VStack(spacing: 4) {
+                settingsToggleRow(
+                    icon: "battery.25",
+                    iconColor: GlideTheme.signalRed,
+                    label: "Low Battery Alert",
+                    isOn: $lowBatteryAlertEnabled
+                )
+
+                if lowBatteryAlertEnabled {
+                    HStack {
+                        Spacer().frame(width: 40)
+                        Text("Notify below")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Stepper(
+                            value: $lowBatteryAlertThreshold,
+                            in: 10...35,
+                            step: 5
+                        ) {
+                            Text("\(lowBatteryAlertThreshold)%")
+                                .font(.caption.weight(.bold))
+                                .monospacedDigit()
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(.bottom, 6)
+                }
+
+                settingsDivider
+
+                settingsToggleRow(
+                    icon: "flame.fill",
+                    iconColor: GlideTheme.orange,
+                    label: "Thermal Alert (Unplugged)",
+                    isOn: $thermalAlertEnabled
+                )
+
+                if thermalAlertEnabled {
+                    let tempLabel = temperatureUnit == "F"
+                        ? "\(Int(Double(thermalAlertThreshold) * 9.0 / 5.0 + 32.0))°F"
+                        : "\(thermalAlertThreshold)°C"
+                    HStack {
+                        Spacer().frame(width: 40)
+                        Text("Notify above")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Stepper(
+                            value: $thermalAlertThreshold,
+                            in: 35...45,
+                            step: 1
+                        ) {
+                            Text(tempLabel)
+                                .font(.caption.weight(.bold))
+                                .monospacedDigit()
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(.bottom, 6)
+                }
+
+                settingsDivider
+
+                settingsToggleRow(
+                    icon: "heart.text.square.fill",
+                    iconColor: GlideTheme.pink,
+                    label: "Health Drop Alert",
+                    isOn: $healthDropAlertEnabled
                 )
             }
             .glassCard()

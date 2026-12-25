@@ -3,6 +3,7 @@ import SwiftUI
 struct ScheduleDashboardView: View {
     @ObservedObject private var smartCharging = SmartChargingModel.shared
     @AppStorage("primaryChargeLimit") private var primaryChargeLimit: Int = 80
+    @AppStorage("smartPrechargeLeadMinutes") private var smartPrechargeLeadMinutes: Int = 90
     @State private var selectedWeekday: Int = 2 // Default Monday
 
     private let days = [
@@ -23,11 +24,36 @@ struct ScheduleDashboardView: View {
                     .font(.title.weight(.bold))
                     .padding(.top, 24)
 
-                Text("Glide holds at \(primaryChargeLimit)% and pre-charges 90 minutes before you unplug.")
+                Text("Glide holds at \(primaryChargeLimit)% and pre-charges \(smartPrechargeLeadMinutes) minutes before you unplug.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 40)
+
+                HStack(spacing: 4) {
+                    Text("Lead time")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.tertiary)
+                        .padding(.trailing, 4)
+                    ForEach([30, 60, 90, 120, 180], id: \.self) { mins in
+                        Button {
+                            smartPrechargeLeadMinutes = mins
+                            smartCharging.calculateNextUnplug()
+                        } label: {
+                            Text(mins >= 60 && mins % 60 == 0 ? "\(mins / 60)h" : "\(mins)m")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(smartPrechargeLeadMinutes == mins ? GlideTheme.purple : Color.white.opacity(0.06))
+                                )
+                                .foregroundStyle(smartPrechargeLeadMinutes == mins ? .white : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.top, 4)
             }
             .padding(.bottom, 18)
 
@@ -191,7 +217,8 @@ struct ScheduleDashboardView: View {
 
                     ForEach(schedules) { entry in
                         let endFrac = max(0, min(1, entry.timeSinceMidnight / 86400))
-                        let startFrac = max(0, endFrac - (5400.0 / 86400.0))
+                        let leadSec = Double(smartPrechargeLeadMinutes * 60)
+                        let startFrac = max(0, endFrac - (leadSec / 86400.0))
                         let width = max(6, (endFrac - startFrac) * geo.size.width)
                         Capsule()
                             .fill(GlideTheme.purple)

@@ -31,8 +31,17 @@ final class SmartChargingModel: ObservableObject {
     @Published var predictedChargeLevel: Int? = nil
     @Published var predictionSource: PredictionSource = .none
 
+    var prechargeLeadMinutes: Int {
+        let raw = UserDefaults.standard.integer(forKey: "smartPrechargeLeadMinutes")
+        return raw > 0 ? max(30, min(180, raw)) : 90
+    }
+
+    var prechargeLeadSeconds: TimeInterval {
+        TimeInterval(prechargeLeadMinutes * 60)
+    }
+
     var prechargeStartTime: Date? {
-        predictedUnplugTime?.addingTimeInterval(-5400)
+        predictedUnplugTime?.addingTimeInterval(-prechargeLeadSeconds)
     }
     
     private let eventsURL: URL = {

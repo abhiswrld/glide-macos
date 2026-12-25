@@ -22,6 +22,32 @@ struct ShortTermBatteryEntry: Codable, Identifiable {
     let percent: Int
 }
 
+// MARK: - Charging Session Tracking
+
+struct SessionPoint: Codable, Identifiable, Equatable {
+    var id: Date { date }
+    let date: Date
+    let watts: Double
+    let tempC: Double?
+    let percent: Int
+}
+
+struct ChargingSession: Codable, Identifiable, Equatable {
+    let id: UUID
+    let startedAt: Date
+    var endedAt: Date?
+    let startPercent: Int
+    var endPercent: Int
+    var peakTempC: Double
+    var peakWatts: Double
+    var points: [SessionPoint]
+
+    var durationMinutes: Int {
+        let end = endedAt ?? points.last?.date ?? startedAt
+        return max(0, Int((end.timeIntervalSince(startedAt) / 60.0).rounded()))
+    }
+}
+
 // MARK: - Power Profiles
 
 struct GlideProfileConfig: Codable, Equatable {
@@ -143,7 +169,9 @@ enum GlideProfile: String, CaseIterable, Identifiable {
                 defaults.set(cfg.heatProtection, forKey: "heatProtectionEnabled")
                 defaults.set(cfg.sailing, forKey: "sailingEnabled")
                 if cfg.sailing {
-                    let lower = max(20, cfg.limit - 5)
+                    let deltaRaw = defaults.integer(forKey: "sailingDelta")
+                    let delta = deltaRaw == 0 ? 5 : max(3, min(20, deltaRaw))
+                    let lower = max(20, cfg.limit - delta)
                     defaults.set(lower, forKey: "sailingLowerLimit")
                 }
             }
@@ -161,6 +189,8 @@ final class BatteryModel: ObservableObject {
     @Published var snapshot: BatterySnapshot?
     @Published var history: [BatteryHistoryEntry] = []
     @Published var shortTermHistory: [ShortTermBatteryEntry] = []
+    @Published var currentSession: ChargingSession?
+    @Published var recentSessions: [ChargingSession] = []
 
     var onUpdate: ((BatterySnapshot) -> Void)?
 
@@ -168,6 +198,9 @@ final class BatteryModel: ObservableObject {
     private var powerChangedAt = Date()
     private var sleepAssertionID: IOPMAssertionID = 0
     private var lastSetLEDColor: Int = -1
+    private var lastChargingSampleAt: Date?
+    private var lowBatteryAlertSent: Bool = false
+    private var thermalAlertSent: Bool = false
 
     private var isUIVisible: Bool = false
     private var pollingTask: Task<Void, Never>?
@@ -186,6 +219,18 @@ final class BatteryModel: ObservableObject {
 
     /// Estimates time remaining to reach the active Glide charge limit (not always 100%).
     var etaToLimit: String? {
+        guard let est = etaMinutesAndTarget() else { return nil }
+        return formatETA(minutes: est.minutes, target: est.target)
+    }
+
+    var compactETAToLimit: String? {
+        guard let est = etaMinutesAndTarget() else { return nil }
+        let h = est.minutes / 60
+        let m = est.minutes % 60
+        return h > 0 ? "\(h)h\(m)m" : "\(m)m"
+    }
+
+    private func etaMinutesAndTarget() -> (minutes: Int, target: Int)? {
         guard let s = snapshot, s.isPluggedIn, s.isCharging else { return nil }
         let defaults = UserDefaults.standard
         let primaryRaw = defaults.integer(forKey: "primaryChargeLimit")
@@ -203,7 +248,7 @@ final class BatteryModel: ObservableObject {
 
         // If targeting 100% and macOS already gives a clean estimate, prefer it.
         if targetLimit == 100, let t = s.timeRemainingMinutes, t > 1, t < 600 {
-            return formatETA(minutes: t, target: 100)
+            return (t, 100)
         }
 
         let maxMah = s.raw["AppleRawMaxCapacity"] ?? s.raw["BatteryData.FullChargeCapacity"] ?? 0
@@ -219,7 +264,7 @@ final class BatteryModel: ObservableObject {
         let taper = targetLimit > 80 ? 1.18 : 1.0
         let minutes = max(1, Int((Double(neededMah) / Double(ampsMa) * 60.0 * taper).rounded()))
         guard minutes < 600 else { return nil }
-        return formatETA(minutes: minutes, target: targetLimit)
+        return (minutes, targetLimit)
     }
 
     private func formatETA(minutes: Int, target: Int) -> String {
@@ -241,6 +286,7 @@ final class BatteryModel: ObservableObject {
     func start() {
         history = Self.loadHistory()
         shortTermHistory = Self.loadShortTermHistory()
+        recentSessions = Self.loadSessions()
         checkAutoCalibration()
         refresh()
         startPolling()
@@ -281,6 +327,8 @@ final class BatteryModel: ObservableObject {
         }
         onUpdate?(s)
         logIfNeeded(s)
+        updateChargingSession(s)
+        handleSmartAlerts(s)
         
         handleHeatProtection(s)
         if !UserDefaults.standard.bool(forKey: "isHeatProtecting") {
@@ -395,6 +443,7 @@ final class BatteryModel: ObservableObject {
         }
         
         let timeRemaining = targetDate.timeIntervalSince(Date())
+        let leadSeconds = smartModel.prechargeLeadSeconds
         let primaryLimitRaw = defaults.integer(forKey: "primaryChargeLimit")
         let primaryLimit = primaryLimitRaw == 0 ? 80 : primaryLimitRaw
 
@@ -402,7 +451,7 @@ final class BatteryModel: ObservableObject {
             if isSmartPausing { defaults.set(false, forKey: "isSmartPausing") }
             if defaults.bool(forKey: "isSmartPrecharging") { defaults.set(false, forKey: "isSmartPrecharging") }
             let targetCharge = smartModel.predictedChargeLevel ?? 100
-            if timeRemaining > 0 && timeRemaining <= 5400 && primaryLimit < targetCharge {
+            if timeRemaining > 0 && timeRemaining <= leadSeconds && primaryLimit < targetCharge {
                 let now = Date().timeIntervalSince1970
                 let lastNotif = defaults.double(forKey: "lastSmartChargeNotification")
                 if now - lastNotif > 43200 { // 12 hours
@@ -419,7 +468,7 @@ final class BatteryModel: ObservableObject {
             return false
         }
         
-        if timeRemaining > 5400 {
+        if timeRemaining > leadSeconds {
             if defaults.bool(forKey: "isSmartPrecharging") { defaults.set(false, forKey: "isSmartPrecharging") }
             if s.percent >= primaryLimit {
                 // We reached the user's base limit, pause there
@@ -488,8 +537,12 @@ final class BatteryModel: ObservableObject {
             return
         }
 
+        let deltaRaw = defaults.integer(forKey: "sailingDelta")
+        let configuredDelta = deltaRaw == 0 ? 5 : max(3, min(20, deltaRaw))
         let lowerLimitRaw = defaults.integer(forKey: "sailingLowerLimit")
-        let lowerLimit = lowerLimitRaw == 0 ? 75 : lowerLimitRaw
+        let lowerLimit = lowerLimitRaw > 0 && lowerLimitRaw < primaryLimit
+            ? lowerLimitRaw
+            : max(20, primaryLimit - configuredDelta)
         if lowerLimit == 0 || primaryLimit == 0 { return }
 
         if !isSailing {
@@ -642,6 +695,132 @@ final class BatteryModel: ObservableObject {
         }
     }
 
+    // MARK: - Live Charging Sessions & Smart Alerts
+
+    private static let sessionsURL: URL = {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let dir = support.appendingPathComponent("Glide", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("charging_sessions.json")
+    }()
+
+    private func updateChargingSession(_ s: BatterySnapshot) {
+        let now = Date()
+        let absWatts = max(0, s.watts ?? 0)
+        let tempC = s.temperatureC
+
+        if s.isPluggedIn && s.isCharging {
+            lastChargingSampleAt = now
+            if var active = currentSession {
+                let point = SessionPoint(date: now, watts: absWatts, tempC: tempC, percent: s.percent)
+                active.endPercent = s.percent
+                if let tempC, tempC > active.peakTempC { active.peakTempC = tempC }
+                if absWatts > active.peakWatts { active.peakWatts = absWatts }
+                active.points.append(point)
+                if active.points.count > 240 {
+                    // Downsample by dropping every second older point while keeping endpoints
+                    var trimmed: [SessionPoint] = []
+                    for (idx, pt) in active.points.enumerated() where idx == 0 || idx == active.points.count - 1 || idx % 2 == 0 {
+                        trimmed.append(pt)
+                    }
+                    active.points = trimmed
+                }
+                currentSession = active
+            } else {
+                let point = SessionPoint(date: now, watts: absWatts, tempC: tempC, percent: s.percent)
+                currentSession = ChargingSession(
+                    id: UUID(),
+                    startedAt: now,
+                    endedAt: nil,
+                    startPercent: s.percent,
+                    endPercent: s.percent,
+                    peakTempC: tempC ?? 0,
+                    peakWatts: absWatts,
+                    points: [point]
+                )
+            }
+        } else if var active = currentSession {
+            let unplugged = !s.isPluggedIn
+            let pausedLongEnough = (lastChargingSampleAt.map { now.timeIntervalSince($0) > 120 } ?? true)
+            if unplugged || pausedLongEnough {
+                active.endedAt = now
+                active.endPercent = max(active.endPercent, s.percent)
+                currentSession = nil
+                lastChargingSampleAt = nil
+                if active.points.count >= 2 {
+                    recentSessions.insert(active, at: 0)
+                    if recentSessions.count > 20 {
+                        recentSessions = Array(recentSessions.prefix(20))
+                    }
+                    Self.saveSessions(recentSessions)
+                }
+            }
+        }
+    }
+
+    private func handleSmartAlerts(_ s: BatterySnapshot) {
+        let defaults = UserDefaults.standard
+
+        // 1. Low battery unplugged alert
+        if defaults.bool(forKey: "lowBatteryAlertEnabled") {
+            let raw = defaults.integer(forKey: "lowBatteryAlertThreshold")
+            let threshold = raw == 0 ? 20 : max(10, min(35, raw))
+            if s.isPluggedIn || s.percent >= threshold + 5 {
+                lowBatteryAlertSent = false
+            } else if !lowBatteryAlertSent && s.percent <= threshold {
+                lowBatteryAlertSent = true
+                Task { @MainActor in
+                    NotificationManager.shared.sendNotification(
+                        title: "Low Battery (\(s.percent)%)",
+                        body: "Unplugged battery dropped below your \(threshold)% alert threshold.",
+                        identifier: "lowBatteryAlert"
+                    )
+                }
+            }
+        } else {
+            lowBatteryAlertSent = false
+        }
+
+        // 2. Thermal alert (works even on battery power)
+        if defaults.bool(forKey: "thermalAlertEnabled"), let tempC = s.temperatureC {
+            let raw = defaults.integer(forKey: "thermalAlertThreshold")
+            let threshold = raw == 0 ? 40 : max(35, min(45, raw))
+            if tempC <= Double(threshold - 2) {
+                thermalAlertSent = false
+            } else if !thermalAlertSent && tempC >= Double(threshold) {
+                thermalAlertSent = true
+                let unit = defaults.string(forKey: "temperatureUnit") ?? "C"
+                let display = unit == "F"
+                    ? String(format: "%.1f°F", tempC * 9.0 / 5.0 + 32.0)
+                    : String(format: "%.1f°C", tempC)
+                Task { @MainActor in
+                    NotificationManager.shared.sendNotification(
+                        title: "High Battery Temperature",
+                        body: "Battery reached \(display). Consider letting your Mac cool down.",
+                        identifier: "thermalAlert"
+                    )
+                }
+            }
+        } else {
+            thermalAlertSent = false
+        }
+    }
+
+    private static func loadSessions() -> [ChargingSession] {
+        guard FileManager.default.fileExists(atPath: sessionsURL.path),
+              let data = try? Data(contentsOf: sessionsURL) else { return [] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode([ChargingSession].self, from: data)) ?? []
+    }
+
+    private static func saveSessions(_ sessions: [ChargingSession]) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(sessions) else { return }
+        try? data.write(to: sessionsURL, options: .atomic)
+    }
+
     // MARK: - History Persistence
 
     private static let historyURL: URL = {
@@ -682,6 +861,7 @@ final class BatteryModel: ObservableObject {
     }
 
     private func recordLongTermHistory(health: Int, cycles: Int, snapshot: BatterySnapshot) {
+        let previousHealth = history.last?.healthPercent
         let maxCapacity = snapshot.raw["AppleRawMaxCapacity"] ?? snapshot.raw["BatteryData.FullChargeCapacity"]
         let designCapacity = snapshot.raw["DesignCapacity"] ?? snapshot.raw["BatteryData.DesignCapacity"]
         
@@ -694,6 +874,17 @@ final class BatteryModel: ObservableObject {
         )
         history.append(entry)
         Self.saveHistory(history)
+
+        if UserDefaults.standard.bool(forKey: "healthDropAlertEnabled"),
+           let prev = previousHealth, health < prev {
+            Task { @MainActor in
+                NotificationManager.shared.sendNotification(
+                    title: "Battery Health Updated",
+                    body: "Health moved from \(prev)% to \(health)% at \(cycles) cycles.",
+                    identifier: "healthDropAlert_\(health)"
+                )
+            }
+        }
     }
 
 

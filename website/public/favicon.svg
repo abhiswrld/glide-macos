@@ -1,9 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <style>
-    path { fill: #ffffff; }
-    @media (prefers-color-scheme: light) {
-      path { fill: #333333; }
-    }
-  </style>
-  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#090B0A"/>
+      <stop offset="55%" stop-color="#101513"/>
+      <stop offset="100%" stop-color="#161D19"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="64%" cy="37%" r="55%">
+      <stop offset="0%" stop-color="#30D158" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#30D158" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ribbon" x1="16%" y1="72%" x2="84%" y2="30%">
+      <stop offset="0%" stop-color="#F2FCF7"/>
+      <stop offset="50%" stop-color="#94F5AD"/>
+      <stop offset="100%" stop-color="#30D158"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#glow)"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.16"/>
+  <path d="M13 44 C23 44, 26 22, 36 22 L50 22" fill="none" stroke="url(#ribbon)" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="50" cy="22" r="2.1" fill="#F7FFFA"/>
 </svg>

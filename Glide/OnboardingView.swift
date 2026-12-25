@@ -187,38 +187,91 @@ struct OnboardingView: View {
 
     private var glideEmblem: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: 21, style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [Color(red: 0.14, green: 0.25, blue: 0.18), Color(red: 0.07, green: 0.12, blue: 0.09)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .frame(width: 88, height: 88)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .stroke(
-                            LinearGradient(
-                                colors: [GlideTheme.signalGreen.opacity(0.65), GlideTheme.signalGreen.opacity(0.12)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1.2
-                        )
-                )
-                .shadow(color: GlideTheme.signalGreen.opacity(0.28), radius: 22, y: 10)
-
-            Image(systemName: "bolt.batteryblock.fill")
-                .font(.system(size: 40, weight: .semibold))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [.white, GlideTheme.signalGreen],
+                        colors: [
+                            Color(red: 0.086, green: 0.114, blue: 0.098),
+                            Color(red: 0.063, green: 0.082, blue: 0.073),
+                            Color(red: 0.035, green: 0.043, blue: 0.039)
+                        ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
+                .frame(width: 92, height: 92)
+                .overlay(
+                    RadialGradient(
+                        colors: [GlideTheme.signalGreen.opacity(0.32), .clear],
+                        center: UnitPoint(x: 0.65, y: 0.35),
+                        startRadius: 2,
+                        endRadius: 56
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 21, style: .continuous)
+                        .stroke(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.24), Color.white.opacity(0.06)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 1
+                        )
+                )
+                .shadow(color: GlideTheme.signalGreen.opacity(0.22), radius: 22, y: 10)
+
+            // Dashed charge-limit threshold line
+            Path { path in
+                path.move(to: CGPoint(x: 17, y: 32))
+                path.addLine(to: CGPoint(x: 38, y: 32))
+            }
+            .stroke(GlideTheme.signalGreen.opacity(0.30), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2.5, 3.5]))
+            .frame(width: 92, height: 92)
+
+            // Primary Glide curve mark
+            Path { path in
+                path.move(to: CGPoint(x: 19, y: 64))
+                path.addCurve(
+                    to: CGPoint(x: 52, y: 32),
+                    control1: CGPoint(x: 33, y: 64),
+                    control2: CGPoint(x: 37, y: 32)
+                )
+                path.addLine(to: CGPoint(x: 73, y: 32))
+            }
+            .stroke(
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.95, green: 0.99, blue: 0.97),
+                        Color(red: 0.58, green: 0.96, blue: 0.68),
+                        GlideTheme.signalGreen
+                    ],
+                    startPoint: .bottomLeading,
+                    endPoint: .topTrailing
+                ),
+                style: StrokeStyle(lineWidth: 11, lineCap: .round, lineJoin: .round)
+            )
+            .shadow(color: GlideTheme.signalGreen.opacity(0.55), radius: 8, y: 1)
+            .frame(width: 92, height: 92)
+
+            // Subtle lower floor line
+            Path { path in
+                path.move(to: CGPoint(x: 51, y: 64))
+                path.addLine(to: CGPoint(x: 73, y: 64))
+            }
+            .stroke(Color.white.opacity(0.12), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            .frame(width: 92, height: 92)
+
+            // Hold-point dot
+            Circle()
+                .fill(Color(red: 0.97, green: 1.0, blue: 0.98))
+                .frame(width: 6, height: 6)
+                .shadow(color: .white.opacity(0.8), radius: 3)
+                .position(x: 73, y: 32)
+                .frame(width: 92, height: 92)
         }
+        .frame(width: 92, height: 92)
     }
 
     private func highlightTile(icon: String, color: Color, title: String, detail: String) -> some View {
