@@ -7,6 +7,7 @@ struct SettingsView: View {
     @EnvironmentObject var daemon: DaemonModel
 
     @AppStorage("menuBarIcon") private var menuBarIcon: String = "standard"
+    @AppStorage("showPercentInMenuBar") private var showPercentInMenuBar: Bool = true
     @AppStorage("showTempInMenuBar") private var showTempInMenuBar: Bool = false
     @AppStorage("showWattsInMenuBar") private var showWattsInMenuBar: Bool = false
     @AppStorage("showETAInMenuBar") private var showETAInMenuBar: Bool = false
@@ -112,10 +113,7 @@ struct SettingsView: View {
                     icon: "percent",
                     iconColor: GlideTheme.signalGreen,
                     label: "Show % in Menu Bar",
-                    isOn: Binding(
-                        get: { UserDefaults.standard.bool(forKey: "showPercentInMenuBar") },
-                        set: { UserDefaults.standard.set($0, forKey: "showPercentInMenuBar") }
-                    )
+                    isOn: $showPercentInMenuBar
                 )
 
                 settingsDivider
@@ -918,23 +916,18 @@ struct SettingsView: View {
                 SparkleManager.shared.checkForUpdates()
             }) {
                 Text("Check for Updates")
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(GlideTheme.blue)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(GlideTheme.blue.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .padding(.vertical, 10)
+                    .background(GlideTheme.blue.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(GlideTheme.blue.opacity(0.22), lineWidth: 0.5)
+                    )
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(Color.black.opacity(0.4))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
-            )
         }
     }
     

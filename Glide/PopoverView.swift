@@ -67,7 +67,6 @@ struct PopoverView: View {
 
     @State private var draggingLimit: Double?
     @State private var selectedTab: GlideTab = .battery
-    @State private var draggingSailingLimit: Double?
     @State private var draggingHeatThreshold: Double?
     @State private var showActivationSheet: Bool = false
 
@@ -252,7 +251,8 @@ struct PopoverView: View {
         let adapterW = s.isPluggedIn ? (s.adapterWatts ?? 0.0) : 0.0
         let systemW = s.systemWatts ?? (s.isPluggedIn ? adapterW : abs(s.watts ?? 0.0))
         let targetLimit = isTopUpActive ? 100 : primaryChargeLimit
-        let isHolding = s.isPluggedIn && s.percent >= targetLimit && targetLimit < 100
+        let activeSailing = isSailing && sailingEnabled && targetLimit < 100
+        let isHolding = s.isPluggedIn && ((s.percent >= targetLimit && targetLimit < 100) || activeSailing)
         let rawBatW = s.watts ?? 0.0
         let batW = (isHolding && rawBatW > 0) ? 0.0 : rawBatW
 
@@ -307,7 +307,7 @@ struct PopoverView: View {
                 statePill("Smart Charging", icon: "brain.head.profile", color: GlideTheme.purple)
             } else if isSmartPausing {
                 statePill("Smart Paused", icon: "brain.head.profile", color: GlideTheme.purple)
-            } else if isSailing {
+            } else if isSailing && sailingEnabled && targetLimit < 100 {
                 statePill("Sailing", icon: "wind", color: GlideTheme.blue)
             } else if isAtOrAboveLimit {
                 statePill("Holding", icon: "pause.fill", color: GlideTheme.orange)
@@ -325,12 +325,17 @@ struct PopoverView: View {
     private func powerDrawPill(_ s: BatterySnapshot) -> some View {
         if let watts = s.watts {
             let targetLimit = isTopUpActive ? 100 : primaryChargeLimit
-            let isAtOrAboveLimit = s.isPluggedIn && s.percent >= targetLimit && targetLimit < 100
+            let activeSailing = isSailing && sailingEnabled && targetLimit < 100
+            let isAtOrAboveLimit = s.isPluggedIn && ((s.percent >= targetLimit && targetLimit < 100) || activeSailing)
             let displayWatts = (isAtOrAboveLimit && watts > 0) ? 0.0 : watts
-            let isDischarging = displayWatts < 0
-            let color = isDischarging ? GlideTheme.signalRed : GlideTheme.signalGreen
-            let icon = isDischarging ? "arrow.down.forward" : "arrow.up.right"
-            statePill(String(format: "%.1f W", abs(displayWatts)), icon: icon, color: color)
+            if abs(displayWatts) < 0.2 {
+                statePill("0.0 W", icon: "minus", color: .secondary)
+            } else {
+                let isDischarging = displayWatts < 0
+                let color = isDischarging ? GlideTheme.signalRed : GlideTheme.signalGreen
+                let icon = isDischarging ? "arrow.down.forward" : "arrow.up.right"
+                statePill(String(format: "%.1f W", abs(displayWatts)), icon: icon, color: color)
+            }
         } else {
             statePill("— W", icon: "bolt.fill", color: .secondary)
         }
@@ -397,6 +402,15 @@ struct PopoverView: View {
                     }
 
                     let limit = (isSmartPrecharging || isTopUpActive) ? 100 : primaryChargeLimit
+                    if sailingEnabled && !isSmartPrecharging && !isTopUpActive && limit < 100 {
+                        let lower = max(20, limit - max(3, min(20, sailingDelta)))
+                        let startX = geo.size.width * CGFloat(lower) / 100
+                        let bandW = max(0, geo.size.width * CGFloat(limit - lower) / 100)
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(GlideTheme.blue.opacity(0.45))
+                            .frame(width: bandW, height: 14)
+                            .offset(x: startX)
+                    }
                     RoundedRectangle(cornerRadius: 1.5)
                         .fill(Color.white)
                         .frame(width: 3, height: 18)
@@ -406,19 +420,34 @@ struct PopoverView: View {
             .frame(height: 18)
 
             HStack {
+                let limit = isTopUpActive ? 100 : (isSmartPrecharging ? (smartCharging.predictedChargeLevel ?? 100) : primaryChargeLimit)
+                let isHoldingOnAC = s.isPluggedIn && !isSmartPrecharging && !isTopUpActive && s.percent >= limit && limit < 100
+                let lower = max(20, limit - max(3, min(20, sailingDelta)))
+
                 if let eta = model.etaToLimit {
                     Text(eta)
                         .foregroundStyle(GlideTheme.signalGreen)
                 } else if let tr = model.timeRemaining {
                     Text(tr)
+                } else if isSailing && s.isPluggedIn {
+                    Text("AC Passthrough")
+                        .foregroundStyle(GlideTheme.blue)
+                } else if isHoldingOnAC {
+                    Text("AC Passthrough")
+                        .foregroundStyle(GlideTheme.orange)
                 } else {
                     Text(s.isPluggedIn ? "Power Adapter" : "Battery")
                 }
                 Spacer()
-                let limit = isTopUpActive ? 100 : (isSmartPrecharging ? (smartCharging.predictedChargeLevel ?? 100) : primaryChargeLimit)
-                Text(isTopUpActive ? "Top-Up 100%" : "Limit \(limit)%")
+                if isTopUpActive {
+                    Text("Top-Up 100%")
+                } else if isSailing && s.isPluggedIn {
+                    Text("Recharges at \(lower)%")
+                } else {
+                    Text("Limit \(limit)%")
+                }
             }
-            .font(.system(size: 14, weight: .medium))
+            .font(.system(size: 13, weight: .medium))
             .foregroundStyle(.secondary)
         }
     }
@@ -463,9 +492,15 @@ struct PopoverView: View {
                     if !editing, let v = draggingLimit {
                         draggingLimit = nil
                         let newLimit = Int(v)
-                        if isTopUpActive { isTopUpActive = false }
+                        if isTopUpActive {
+                            isTopUpActive = false
+                            UserDefaults.standard.set(false, forKey: "topUpNotified")
+                        }
+                        if isSailing { isSailing = false }
+                        UserDefaults.standard.removeObject(forKey: "activeProfile")
                         primaryChargeLimit = newLimit
-                        daemon.setLimit(newLimit)
+                        sailingLowerLimit = max(20, newLimit - max(3, min(20, sailingDelta)))
+                        daemon.setLimit(newLimit, persist: true)
                     }
                 }
             )
@@ -477,8 +512,15 @@ struct PopoverView: View {
                 ForEach([60, 70, 80, 90, 100], id: \.self) { p in
                     Button { 
                         if !isSmartPrecharging {
-                            if isTopUpActive { isTopUpActive = false }
-                            primaryChargeLimit = p; daemon.setLimit(p) 
+                            if isTopUpActive {
+                                isTopUpActive = false
+                                UserDefaults.standard.set(false, forKey: "topUpNotified")
+                            }
+                            if isSailing { isSailing = false }
+                            UserDefaults.standard.removeObject(forKey: "activeProfile")
+                            primaryChargeLimit = p
+                            sailingLowerLimit = max(20, p - max(3, min(20, sailingDelta)))
+                            daemon.setLimit(p, persist: true)
                         }
                     } label: {
                         Text("\(p)%")
@@ -506,11 +548,12 @@ struct PopoverView: View {
                             if isTopUpActive {
                                 isTopUpActive = false
                                 UserDefaults.standard.set(false, forKey: "topUpNotified")
-                                daemon.setLimit(primaryChargeLimit)
+                                daemon.setLimit(primaryChargeLimit, persist: true)
                             } else {
                                 isTopUpActive = true
+                                isSailing = false
                                 UserDefaults.standard.set(false, forKey: "topUpNotified")
-                                daemon.setLimit(100)
+                                daemon.setLimit(100, persist: false)
                             }
                         }
                     } label: {
@@ -871,7 +914,9 @@ struct PopoverView: View {
                     icon: "wind",
                     iconColor: GlideTheme.blue,
                     label: "Sailing Mode",
-                    subtitle: "Sail between 2 values",
+                    subtitle: isSailing
+                        ? "Passthrough · recharges at \(max(20, primaryChargeLimit - max(3, min(20, sailingDelta))))%"
+                        : "Holds until battery drops below range",
                     isOn: $sailingEnabled
                 )
                 

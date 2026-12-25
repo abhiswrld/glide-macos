@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         // Observe settings changes to update menu bar immediately
         UserDefaults.standard.register(defaults: [
+            "showPercentInMenuBar": true,
             "menuBarScrollLimitEnabled": true,
             "lowBatteryAlertThreshold": 20,
             "thermalAlertThreshold": 40,
@@ -641,10 +642,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     @objc private func quickSetLimit(_ sender: NSMenuItem) {
         let value = sender.tag
-        UserDefaults.standard.set(false, forKey: "isTopUpActive")
-        UserDefaults.standard.set(false, forKey: "topUpNotified")
-        UserDefaults.standard.set(value, forKey: "primaryChargeLimit")
-        daemon.setLimit(value)
+        let defaults = UserDefaults.standard
+        defaults.set(false, forKey: "isTopUpActive")
+        defaults.set(false, forKey: "topUpNotified")
+        defaults.set(false, forKey: "isSailing")
+        defaults.set(value, forKey: "primaryChargeLimit")
+        defaults.removeObject(forKey: "activeProfile")
+        if defaults.bool(forKey: "sailingEnabled") {
+            let delta = max(3, min(20, defaults.integer(forKey: "sailingDelta") == 0 ? 5 : defaults.integer(forKey: "sailingDelta")))
+            defaults.set(max(20, value - delta), forKey: "sailingLowerLimit")
+        }
+        daemon.setLimit(value, persist: true)
     }
 
     @objc private func quickToggleTopUp() {
@@ -653,11 +661,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             defaults.set(false, forKey: "isTopUpActive")
             defaults.set(false, forKey: "topUpNotified")
             let raw = defaults.integer(forKey: "primaryChargeLimit")
-            daemon.setLimit(raw == 0 ? 80 : raw)
+            daemon.setLimit(raw == 0 ? 80 : raw, persist: true)
         } else {
             defaults.set(true, forKey: "isTopUpActive")
             defaults.set(false, forKey: "topUpNotified")
-            daemon.setLimit(100)
+            defaults.set(false, forKey: "isSailing")
+            daemon.setLimit(100, persist: false)
         }
     }
 
@@ -741,12 +750,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         defaults.set(false, forKey: "isTopUpActive")
         defaults.set(false, forKey: "topUpNotified")
+        defaults.set(false, forKey: "isSailing")
+        defaults.removeObject(forKey: "activeProfile")
         defaults.set(next, forKey: "primaryChargeLimit")
         if defaults.bool(forKey: "sailingEnabled") {
             let delta = max(3, min(20, defaults.integer(forKey: "sailingDelta") == 0 ? 5 : defaults.integer(forKey: "sailingDelta")))
             defaults.set(max(20, next - delta), forKey: "sailingLowerLimit")
         }
-        daemon.setLimit(next)
+        daemon.setLimit(next, persist: true)
         flashMenuBarText("Limit \(next)%")
     }
 

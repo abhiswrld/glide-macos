@@ -155,12 +155,13 @@ enum GlideProfile: String, CaseIterable, Identifiable {
         let cfg = config
         defaults.set(false, forKey: "forceDischargeEnabled")
         defaults.set(false, forKey: "isForceDischarging")
+        defaults.set(false, forKey: "isSailing")
         DaemonModel.shared?.setForceDischarge(false)
 
         if cfg.topUp {
             defaults.set(true, forKey: "isTopUpActive")
             defaults.set(false, forKey: "topUpNotified")
-            DaemonModel.shared?.setLimit(100)
+            DaemonModel.shared?.setLimit(100, persist: false)
         } else {
             defaults.set(false, forKey: "isTopUpActive")
             defaults.set(false, forKey: "topUpNotified")
@@ -175,7 +176,7 @@ enum GlideProfile: String, CaseIterable, Identifiable {
                     defaults.set(lower, forKey: "sailingLowerLimit")
                 }
             }
-            DaemonModel.shared?.setLimit(cfg.limit)
+            DaemonModel.shared?.setLimit(cfg.limit, persist: true)
         }
         defaults.set(rawValue, forKey: "activeProfile")
     }
@@ -364,7 +365,7 @@ final class BatteryModel: ObservableObject {
         if !isHeatProtecting {
             if currentTemp > Double(threshold) {
                 defaults.set(true, forKey: "isHeatProtecting")
-                DaemonModel.shared?.setLimit(pauseLimit)
+                DaemonModel.shared?.setLimit(pauseLimit, persist: false)
                 
                 Task { @MainActor in
                     NotificationManager.shared.sendNotification(
@@ -391,7 +392,7 @@ final class BatteryModel: ObservableObject {
             } else {
                 // Ensure the pause limit is maintained
                 if let currentLimit = DaemonModel.shared?.limit, currentLimit != pauseLimit {
-                    DaemonModel.shared?.setLimit(pauseLimit)
+                    DaemonModel.shared?.setLimit(pauseLimit, persist: false)
                 }
             }
         }
@@ -408,7 +409,7 @@ final class BatteryModel: ObservableObject {
         }
 
         if let currentLimit = DaemonModel.shared?.limit, currentLimit != 100 {
-            DaemonModel.shared?.setLimit(100)
+            DaemonModel.shared?.setLimit(100, persist: false)
         }
 
         if (s.isFull || s.percent >= 100), !defaults.bool(forKey: "topUpNotified") {
@@ -503,7 +504,7 @@ final class BatteryModel: ObservableObject {
                 defaults.set(true, forKey: "isSmartPrecharging")
             }
             if let currentLimit = DaemonModel.shared?.limit, currentLimit != targetCharge {
-                DaemonModel.shared?.setLimit(targetCharge)
+                DaemonModel.shared?.setLimit(targetCharge, persist: false)
             }
             return true
         } else {
@@ -526,13 +527,13 @@ final class BatteryModel: ObservableObject {
         let primaryLimitRaw = defaults.integer(forKey: "primaryChargeLimit")
         let primaryLimit = primaryLimitRaw == 0 ? 80 : primaryLimitRaw
 
-        if !sailingEnabled {
+        if !sailingEnabled || primaryLimit >= 100 {
             if isSailing {
                 defaults.set(false, forKey: "isSailing")
             }
             // Always ensure daemon matches user's primary limit when sailing is OFF
             if let currentLimit = DaemonModel.shared?.limit, currentLimit != primaryLimit {
-                DaemonModel.shared?.setLimit(primaryLimit)
+                DaemonModel.shared?.setLimit(primaryLimit, persist: false)
             }
             return
         }
@@ -540,31 +541,32 @@ final class BatteryModel: ObservableObject {
         let deltaRaw = defaults.integer(forKey: "sailingDelta")
         let configuredDelta = deltaRaw == 0 ? 5 : max(3, min(20, deltaRaw))
         let lowerLimitRaw = defaults.integer(forKey: "sailingLowerLimit")
+        let expectedLower = max(20, primaryLimit - configuredDelta)
         let lowerLimit = lowerLimitRaw > 0 && lowerLimitRaw < primaryLimit
             ? lowerLimitRaw
-            : max(20, primaryLimit - configuredDelta)
+            : expectedLower
         if lowerLimit == 0 || primaryLimit == 0 { return }
 
         if !isSailing {
             // Start sailing when battery reaches the user's primary limit
             if s.percent >= primaryLimit, lowerLimit < primaryLimit {
                 defaults.set(true, forKey: "isSailing")
-                DaemonModel.shared?.setLimit(lowerLimit)
+                DaemonModel.shared?.setLimit(lowerLimit, persist: false)
             } else {
                 // Failsafe: Ensure daemon is targeting the primary limit to charge up
                 if let currentLimit = DaemonModel.shared?.limit, currentLimit != primaryLimit {
-                    DaemonModel.shared?.setLimit(primaryLimit)
+                    DaemonModel.shared?.setLimit(primaryLimit, persist: false)
                 }
             }
         } else {
             // Stop sailing when battery drains to the lower limit
             if s.percent <= lowerLimit {
                 defaults.set(false, forKey: "isSailing")
-                DaemonModel.shared?.setLimit(primaryLimit)
+                DaemonModel.shared?.setLimit(primaryLimit, persist: false)
             } else {
                 // Failsafe: Ensure daemon is targeting the lower limit to discharge
                 if let currentLimit = DaemonModel.shared?.limit, currentLimit != lowerLimit {
-                    DaemonModel.shared?.setLimit(lowerLimit)
+                    DaemonModel.shared?.setLimit(lowerLimit, persist: false)
                 }
             }
         }
@@ -614,7 +616,7 @@ final class BatteryModel: ObservableObject {
         if phase == 1 {
             // Phase 1: Charge to 100%
             if let currentLimit = DaemonModel.shared?.limit, currentLimit != 100 {
-                DaemonModel.shared?.setLimit(100)
+                DaemonModel.shared?.setLimit(100, persist: false)
             }
             
             if s.isFull || s.percent >= 100 {

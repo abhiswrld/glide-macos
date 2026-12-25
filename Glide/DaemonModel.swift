@@ -105,13 +105,13 @@ final class DaemonModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + min(2.0, 0.5 * Double(retryCount + 1)), execute: item)
     }
 
-    func setLimit(_ value: Int) {
+    func setLimit(_ value: Int, persist: Bool = true) {
         // optimistic: value is validated locally before it ever leaves, so the
         // UI moves instantly; on a real error we re-sync from the daemon
         limit = value
         lastError = nil
-        
-        if value >= 60 && value < 100 {
+
+        if persist, (60...100).contains(value) {
             UserDefaults.standard.set(value, forKey: "userSetChargeLimit")
         }
 
