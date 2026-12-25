@@ -562,20 +562,19 @@ struct PopoverView: View {
 
     private var profileBar: some View {
         let profiles = license.isPro ? GlideProfile.allCases : GlideProfile.freeCases
-        return Group {
-            if profiles.count <= 3 {
-                HStack(spacing: 6) {
-                    ForEach(profiles) { profile in
-                        profilePill(profile, fillWidth: true)
-                    }
+        return VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach(Array(profiles.prefix(3))) { profile in
+                    profilePill(profile, fillWidth: true)
                 }
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(profiles) { profile in
-                            profilePill(profile, fillWidth: false)
-                        }
+            }
+            if profiles.count > 3 {
+                HStack(spacing: 6) {
+                    Spacer(minLength: 0)
+                    ForEach(Array(profiles.dropFirst(3))) { profile in
+                        profilePill(profile, fillWidth: false)
                     }
+                    Spacer(minLength: 0)
                 }
             }
         }
