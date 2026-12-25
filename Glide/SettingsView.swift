@@ -12,7 +12,7 @@ struct SettingsView: View {
     @AppStorage("systemNotifications") private var systemNotifications: Bool = true
     @AppStorage("launchAtLogin") private var launchAtLogin: Bool = false
     @AppStorage("keepLimitOnQuit") private var keepLimitOnQuit: Bool = false
-    @AppStorage("magsafeLEDControlEnabled") private var magsafeLEDControlEnabled: Bool = false
+    @AppStorage("magsafeLEDMode") private var magsafeLEDMode: String = "system"
     
     @StateObject private var licenseManager = LicenseManager.shared
     @State private var showActivationSheet = false
@@ -191,13 +191,26 @@ struct SettingsView: View {
 
                 settingsDivider
                 
-                // MagSafe LED
-                settingsToggleRow(
-                    icon: "lightbulb.fill",
-                    iconColor: GlideTheme.orange,
-                    label: "MagSafe LED Control (Beta)",
-                    isOn: $magsafeLEDControlEnabled
-                )
+                // MagSafe LED mode picker
+                HStack(spacing: 10) {
+                    settingsIcon("lightbulb.fill", color: GlideTheme.orange)
+                    Text("MagSafe")
+                        .font(.subheadline)
+                        .lineLimit(1)
+                    Spacer()
+                    textPillPicker(
+                        options: [("Auto", "system"), ("Hold", "holdGreen"), ("Off", "off")],
+                        selection: $magsafeLEDMode
+                    )
+                    .onChange(of: magsafeLEDMode) { _, newValue in
+                        if newValue == "system" {
+                            daemon.setMagSafeLED(0)
+                        } else if newValue == "off" {
+                            daemon.setMagSafeLED(3)
+                        }
+                    }
+                }
+                .padding(.vertical, 6)
             }
             .glassCard()
         }
@@ -413,30 +426,38 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader("Developer & Danger Zone")
 
-            VStack(spacing: 0) {
+            VStack(spacing: 4) {
+                Button(action: {
+                    NotificationCenter.default.post(name: NSNotification.Name("TriggerOnboarding"), object: nil)
+                }) {
+                    HStack(spacing: 12) {
+                        settingsIcon("sparkles.rectangle.stack.fill", color: GlideTheme.blue)
+                        Text("Restart Onboarding")
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                    }
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
+
+                settingsDivider
+
                 Button(action: {
                     uninstallGlide()
                 }) {
                     HStack(spacing: 12) {
                         settingsIcon("trash.fill", color: GlideTheme.signalRed)
                         Text("Complete Uninstall")
-                            .font(.body)
+                            .font(.subheadline)
                             .foregroundStyle(GlideTheme.signalRed)
                         Spacer()
                     }
+                    .padding(.vertical, 6)
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 10) // Reduced padding for this specific card
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.white.opacity(0.06))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(GlideTheme.cardStroke, lineWidth: 0.5)
-            )
+            .glassCard()
         }
     }
     

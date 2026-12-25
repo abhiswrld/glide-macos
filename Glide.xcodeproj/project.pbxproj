@@ -26,6 +26,7 @@
 		C014BC68DBAB861750920BCF /* GlideCore in Frameworks */ = {isa = PBXBuildFile; productRef = EDF212A382C5623164794346 /* GlideCore */; };
 		D40E74F796CAB689CD5924FE /* com.abhinav.glide-daemon.plist in Embed Daemon Plist */ = {isa = PBXBuildFile; fileRef = 07F187A4B7BFCE74763A7BA7 /* com.abhinav.glide-daemon.plist */; };
 		EA0676687F0E802049377FFC /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93CF4FF521E906468489A321 /* OnboardingView.swift */; };
+		F111111111111111FFFFFFFF /* GlideIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = F222222222222222FFFFFFFF /* GlideIntents.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -84,6 +85,7 @@
 		CC6877DB6C77AE806FA83D49 /* GlideCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = GlideCore; path = Packages/GlideCore; sourceTree = SOURCE_ROOT; };
 		E77A372FAEBEBD1ECC134235 /* BatteryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryModel.swift; sourceTree = "<group>"; };
 		F01F26B5E18DC5A02CD4F683 /* SmartChargingModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SmartChargingModel.swift; sourceTree = "<group>"; };
+		F222222222222222FFFFFFFF /* GlideIntents.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GlideIntents.swift; sourceTree = "<group>"; };
 		FBC445FCAFDC22D82E247149 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -123,6 +125,7 @@
 				9E0CDE6FBCF3C36E3A500776 /* SparkleManager.swift */,
 				2F0A62F7F260857BB7EBF954 /* LicenseActivationView.swift */,
 				F01F26B5E18DC5A02CD4F683 /* SmartChargingModel.swift */,
+				F222222222222222FFFFFFFF /* GlideIntents.swift */,
 			);
 			path = Glide;
 			sourceTree = "<group>";
@@ -295,6 +298,7 @@
 				BFBAE38A9082B022C223DE55 /* LicenseActivationView.swift in Sources */,
 				1E561992B4AB42ED046EC2F0 /* SmartChargingModel.swift in Sources */,
 				0BE28A416E921C742138E49B /* ScheduleDashboardView.swift in Sources */,
+				F111111111111111FFFFFFFF /* GlideIntents.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

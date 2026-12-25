@@ -54,7 +54,12 @@ final class DaemonModel: ObservableObject {
         return raw as! GlideDaemonProtocol
     }
 
-    func connect() {
+    private var retryWorkItem: DispatchWorkItem?
+
+    func connect(retryCount: Int = 0) {
+        retryWorkItem?.cancel()
+        retryWorkItem = nil
+
         let p = proxy
         p.ping { reply in
             Task { @MainActor in
@@ -72,6 +77,7 @@ final class DaemonModel: ObservableObject {
             Task { @MainActor in
                 guard let m = DaemonModel.shared else { return }
                 m.isConnected = true
+                m.lastError = nil
                 
                 let savedLimit = UserDefaults.standard.integer(forKey: "userSetChargeLimit")
                 
@@ -87,6 +93,16 @@ final class DaemonModel: ObservableObject {
             }
         }
         p.getLimit(withReply: onReply)
+
+        // If connection fails shortly after launchctl kickstart, retry a few times.
+        let item = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                guard let self, !self.isConnected, retryCount < 6 else { return }
+                self.connect(retryCount: retryCount + 1)
+            }
+        }
+        retryWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(2.0, 0.5 * Double(retryCount + 1)), execute: item)
     }
 
     func setLimit(_ value: Int) {

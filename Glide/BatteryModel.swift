@@ -52,6 +52,53 @@ final class BatteryModel: ObservableObject {
         else { return nil }
         return "\(t / 60):\(String(format: "%02d", t % 60)) remaining"
     }
+
+    /// Estimates time remaining to reach the active Glide charge limit (not always 100%).
+    var etaToLimit: String? {
+        guard let s = snapshot, s.isPluggedIn, s.isCharging else { return nil }
+        let defaults = UserDefaults.standard
+        let primaryRaw = defaults.integer(forKey: "primaryChargeLimit")
+        let primaryLimit = primaryRaw == 0 ? 80 : primaryRaw
+        let targetLimit: Int
+        if defaults.bool(forKey: "isTopUpActive") || defaults.integer(forKey: "calibrationPhase") == 1 {
+            targetLimit = 100
+        } else if defaults.bool(forKey: "isSmartPrecharging") {
+            targetLimit = SmartChargingModel.shared.predictedChargeLevel ?? 100
+        } else {
+            targetLimit = primaryLimit
+        }
+
+        guard s.percent < targetLimit else { return nil }
+
+        // If targeting 100% and macOS already gives a clean estimate, prefer it.
+        if targetLimit == 100, let t = s.timeRemainingMinutes, t > 1, t < 600 {
+            return formatETA(minutes: t, target: 100)
+        }
+
+        let maxMah = s.raw["AppleRawMaxCapacity"] ?? s.raw["BatteryData.FullChargeCapacity"] ?? 0
+        let curMah = s.raw["AppleRawCurrentCapacity"] ?? 0
+        let ampsMa = s.raw["Amperage"] ?? 0
+        guard maxMah > 200, ampsMa > 80 else { return nil }
+
+        let targetMah = Int(Double(maxMah) * Double(targetLimit) / 100.0)
+        let neededMah = targetMah - curMah
+        guard neededMah > 0 else { return nil }
+
+        // Taper factor near 80%+ where CC/CV charging slows down
+        let taper = targetLimit > 80 ? 1.18 : 1.0
+        let minutes = max(1, Int((Double(neededMah) / Double(ampsMa) * 60.0 * taper).rounded()))
+        guard minutes < 600 else { return nil }
+        return formatETA(minutes: minutes, target: targetLimit)
+    }
+
+    private func formatETA(minutes: Int, target: Int) -> String {
+        let h = minutes / 60
+        let m = minutes % 60
+        if h > 0 {
+            return "~\(h)h \(m)m to \(target)%"
+        }
+        return "~\(m)m to \(target)%"
+    }
     
     func setUIVisibility(_ visible: Bool) {
         if isUIVisible == visible { return }
@@ -424,19 +471,27 @@ final class BatteryModel: ObservableObject {
     }
 
     private func manageMagSafeLED() {
-        let enabled = UserDefaults.standard.bool(forKey: "magsafeLEDControlEnabled")
+        let defaults = UserDefaults.standard
+        let storedMode = defaults.string(forKey: "magsafeLEDMode")
+        let mode = storedMode ?? (defaults.bool(forKey: "magsafeLEDControlEnabled") ? "holdGreen" : "system")
+
         let targetColor: Int
-        if !enabled {
-            targetColor = 0
-        } else {
-            let defaults = UserDefaults.standard
-            if defaults.bool(forKey: "isForceDischarging") || defaults.bool(forKey: "isSailing") {
-                targetColor = 1
+        switch mode {
+        case "off":
+            targetColor = 3 // off
+        case "holdGreen":
+            let primaryRaw = defaults.integer(forKey: "primaryChargeLimit")
+            let primaryLimit = primaryRaw == 0 ? 80 : primaryRaw
+            let isHolding = (snapshot?.isPluggedIn == true) && (snapshot?.percent ?? 0) >= primaryLimit && primaryLimit < 100
+            if defaults.bool(forKey: "isForceDischarging") || defaults.bool(forKey: "isSailing") || isHolding {
+                targetColor = 1 // green
             } else {
-                targetColor = 0
+                targetColor = 0 // system default
             }
+        default:
+            targetColor = 0 // system default
         }
-        
+
         if targetColor != lastSetLEDColor {
             lastSetLEDColor = targetColor
             DaemonModel.shared?.setMagSafeLED(targetColor)

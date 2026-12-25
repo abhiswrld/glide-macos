@@ -3,480 +3,832 @@ import ServiceManagement
 import GlideCore
 
 struct OnboardingView: View {
-    @State private var step = 0
-    
-    // Step 1 State
-    @State private var isWelcomeAnimating = false
-    
-    // Step 2 State
+    @State private var step: Int = 0
+    private let totalSteps = 5
+
+    // Step 1: Defaults
+    @AppStorage("primaryChargeLimit") private var primaryChargeLimit: Int = 80
+    @AppStorage("launchAtLogin") private var launchAtLogin: Bool = false
+
+    // Step 2: Helper Install
     @State private var errorMsg: String?
-    @State private var isHelperAnimating = false
-    @State private var installing = false
-    @State private var helperSuccess = false
-    
-    // Step 3 State
+    @State private var installing: Bool = false
+    @State private var installStage: String = "Installing helper…"
+    @State private var helperSuccess: Bool = false
+    @State private var detectedEngine: String?
+
+    // Step 3: Pro License
     @StateObject private var licenseManager = LicenseManager.shared
     @State private var licenseKey: String = ""
     @State private var isActivating: Bool = false
     @State private var activationError: String?
-    
+
     var onComplete: () -> Void
-    
+
+    private var accentColor: Color {
+        switch step {
+        case 2: return helperSuccess ? GlideTheme.signalGreen : GlideTheme.blue
+        case 3: return GlideTheme.pink
+        default: return GlideTheme.signalGreen
+        }
+    }
+
+    private var stepTransition: AnyTransition {
+        .asymmetric(
+            insertion: .move(edge: .trailing).combined(with: .opacity),
+            removal: .move(edge: .leading).combined(with: .opacity)
+        )
+    }
+
     var body: some View {
         ZStack {
-            // Animated background glow
+            // Layered native dark frosted background
+            VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                .ignoresSafeArea()
+            Color(red: 0.055, green: 0.055, blue: 0.065)
+                .opacity(0.82)
+                .ignoresSafeArea()
             RadialGradient(
-                colors: [step == 2 ? GlideTheme.pink.opacity(0.15) : (helperSuccess ? GlideTheme.signalGreen.opacity(0.15) : GlideTheme.teal.opacity(0.15)), Color.clear],
-                center: .top,
-                startRadius: 50,
-                endRadius: 400
+                colors: [accentColor.opacity(0.16), Color.clear],
+                center: UnitPoint(x: 0.5, y: 0.0),
+                startRadius: 20,
+                endRadius: 360
             )
             .ignoresSafeArea()
-            .opacity(0.8)
-            
-            VStack {
-                if step == 0 {
-                    welcomeStep
-                        .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
-                } else if step == 1 {
-                    installHelperStep
-                        .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
-                } else if step == 2 {
-                    proActivationStep
-                        .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
-                } else if step == 3 {
-                    thankYouStep
-                        .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
-                }
-            }
-            .animation(.spring(duration: 0.5), value: step)
-        }
-        .frame(width: 500, height: 450)
-        .background(Color(NSColor.windowBackgroundColor))
-        .onAppear {
-            withAnimation(.easeInOut(duration: 2.5).repeatForever(autoreverses: true)) {
-                isHelperAnimating = true
-            }
-        }
-    }
-    
-    // MARK: - Step 0: Welcome
-    private var welcomeStep: some View {
-        VStack(spacing: 24) {
-            Image(systemName: "bolt.batteryblock.fill")
-                .font(.system(size: 80))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [GlideTheme.signalGreen, GlideTheme.teal],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .shadow(color: GlideTheme.teal.opacity(0.2), radius: 10, y: 0)
-                .padding(.top, 40)
-            
-            VStack(spacing: 12) {
-                Text("Welcome to Glide")
-                    .font(.system(size: 32, weight: .heavy, design: .default))
-                
-                Text("A native, zero-overhead macOS battery monitor.\nTake complete physical control of your hardware.")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-            }
-            
-            Spacer()
-            
-            Button {
-                step = 1
-            } label: {
-                Text("Get Started")
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 60)
-                    .padding(.vertical, 16)
-                    .background(GlideTheme.blue)
-                    .clipShape(Capsule())
-                    .shadow(color: GlideTheme.blue.opacity(0.3), radius: 8, y: 4)
-            }
-            .buttonStyle(.plain)
-            .padding(.bottom, 40)
-        }
-    }
-    
-    // MARK: - Step 1: Install SMC Helper
-    private var installHelperStep: some View {
-        VStack(spacing: 24) {
-            if helperSuccess {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 64))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [GlideTheme.signalGreen, GlideTheme.teal],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .shadow(color: GlideTheme.signalGreen.opacity(0.5), radius: 15, y: 5)
-                    .padding(.top, 20)
-                
-                VStack(spacing: 8) {
-                    Text("SMC Helper Installed")
-                        .font(.largeTitle.weight(.bold))
-                    
-                    Text("Glide now has physical control over your Mac's charging hardware.")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 32)
-                }
-                
-                Spacer()
-                
-                Button {
-                    step = 2
-                } label: {
-                    Text("Continue")
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 60)
-                        .padding(.vertical, 16)
-                        .background(GlideTheme.signalGreen)
-                        .clipShape(Capsule())
-                        .shadow(color: GlideTheme.signalGreen.opacity(0.3), radius: 8, y: 4)
-                }
-                .buttonStyle(.plain)
-                .padding(.bottom, 40)
-            } else {
-                Image(systemName: "cpu.fill")
-                    .font(.system(size: 64))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [GlideTheme.blue, GlideTheme.purple],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .shadow(color: GlideTheme.purple.opacity(isHelperAnimating ? 0.6 : 0.2), radius: isHelperAnimating ? 15 : 5, y: isHelperAnimating ? 5 : 0)
-                    .offset(y: isHelperAnimating ? -8 : 0)
-                    .padding(.top, 20)
-                
-                VStack(spacing: 8) {
-                    Text("Hardware Permissions")
-                        .font(.largeTitle.weight(.bold))
-                    
-                    Text("To safely manage your battery's charging limits and protect its long-term health, Glide needs to install a tiny privileged helper tool.")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 32)
-                }
-                
-                if let err = errorMsg {
-                    HStack {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                        Text(err)
-                    }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(GlideTheme.signalRed)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(GlideTheme.signalRed.opacity(0.15))
-                    .clipShape(Capsule())
-                    .padding(.horizontal, 20)
-                }
-                
-                Spacer()
-                
-                Button {
-                    installHelper()
-                } label: {
-                    HStack(spacing: 8) {
-                        if installing {
-                            ProgressView()
-                                .colorScheme(.dark)
-                        }
-                        Text(installing ? "Installing..." : "Install Helper")
-                            .font(.title3.weight(.bold))
-                    }
-                    .frame(width: 220, height: 52)
-                    .foregroundStyle(.white)
-                    .background(GlideTheme.blue)
-                    .clipShape(Capsule())
-                    .shadow(color: GlideTheme.blue.opacity(0.3), radius: 8, y: 4)
-                }
-                .buttonStyle(.plain)
-                .disabled(installing)
-                
-                VStack(spacing: 8) {
-                    Text("You will be prompted for your Mac password.")
-                        .font(.footnote)
-                        .foregroundStyle(.tertiary)
-                    
-                    Button("Open Security Settings") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
-                    .buttonStyle(.link)
-                    .font(.footnote)
-                    .foregroundStyle(GlideTheme.blue)
-                }
-                .padding(.bottom, 20)
-            }
-        }
-        .padding(20)
-    }
-    
-    // MARK: - Step 3: Pro Activation
-    private var proActivationStep: some View {
-        VStack(spacing: 24) {
-            Image(systemName: "star.fill")
-                .font(.system(size: 64))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [GlideTheme.pink, GlideTheme.orange],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .shadow(color: GlideTheme.pink.opacity(0.5), radius: 15, y: 5)
-                .padding(.top, 20)
-            
-            VStack(spacing: 8) {
-                Text("Activate Glide Pro")
-                    .font(.largeTitle.weight(.bold))
-                
-                Text("Unlock Heat Protection, Sailing Mode, Force Discharge, and Smart Charging routines.")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-            }
-            
-            VStack(alignment: .leading, spacing: 8) {
-                TextField("XXXX-XXXX-XXXX-XXXX", text: $licenseKey)
-                    .textFieldStyle(.plain)
-                    .font(.system(.body, design: .monospaced))
-                    .foregroundStyle(.primary)
-                    .padding()
-                    .background(Color.black.opacity(0.1))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.1), lineWidth: 1))
-                    .cornerRadius(10)
-                    .disabled(isActivating)
-                    .frame(width: 300)
-                
+            .animation(.easeInOut(duration: 0.5), value: accentColor)
 
-                if let error = activationError {
-                    let displayError = error.contains("license_key not found") ? "Invalid license key. Please check your email." : error
-                    HStack {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                        Text(displayError)
+            VStack(spacing: 0) {
+                // Header chrome: Back + Progress segments
+                HStack(spacing: 12) {
+                    if step > 0 && !installing {
+                        Button {
+                            withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                                step -= 1
+                            }
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 26, height: 26)
+                                .background(Color.white.opacity(0.07))
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(Color.white.opacity(0.08), lineWidth: 0.5))
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Spacer().frame(width: 26, height: 26)
                     }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(GlideTheme.signalRed)
+
+                    Spacer()
+
+                    HStack(spacing: 6) {
+                        ForEach(0..<totalSteps, id: \.self) { i in
+                            Capsule()
+                                .fill(i <= step ? accentColor : Color.white.opacity(0.12))
+                                .frame(width: i == step ? 34 : 18, height: 4)
+                                .animation(.spring(response: 0.35, dampingFraction: 0.82), value: step)
+                        }
+                    }
+
+                    Spacer()
+
+                    Text("\(step + 1)/\(totalSteps)")
+                        .font(.caption2.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 26, alignment: .trailing)
+                }
+                .padding(.horizontal, 28)
+                .padding(.top, 30)
+                .padding(.bottom, 10)
+
+                // Active step view
+                ZStack {
+                    switch step {
+                    case 0:
+                        welcomeStep.transition(stepTransition)
+                    case 1:
+                        limitStep.transition(stepTransition)
+                    case 2:
+                        installHelperStep.transition(stepTransition)
+                    case 3:
+                        proStep.transition(stepTransition)
+                    default:
+                        readyStep.transition(stepTransition)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(.spring(response: 0.42, dampingFraction: 0.86), value: step)
+            }
+        }
+        .frame(width: 560, height: 530)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color.white.opacity(0.10), lineWidth: 0.75)
+        )
+        .preferredColorScheme(.dark)
+    }
+
+    // MARK: - Step 0: Welcome
+
+    private var welcomeStep: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 16)
+
+            // Crisp custom Glide emblem (always renders cleanly in Xcode & release builds)
+            glideEmblem
+                .padding(.bottom, 22)
+
+            VStack(spacing: 10) {
+                Text("Welcome to Glide")
+                    .font(.system(size: 32, weight: .bold))
+                    .tracking(-0.6)
+
+                Text("Hardware charge limiting and battery health tracking,\nbuilt natively for your Mac’s menu bar.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(GlideTheme.signalRed.opacity(0.15))
-                    .clipShape(Capsule())
-                    .frame(width: 300, alignment: .center)
+                    .lineSpacing(3)
+            }
+            .padding(.bottom, 28)
+
+            // Airy 3-column highlight row
+            HStack(spacing: 12) {
+                highlightTile(
+                    icon: "battery.75percent",
+                    color: GlideTheme.signalGreen,
+                    title: "Charge Limits",
+                    detail: "Sequoia, Tahoe & 27"
+                )
+                highlightTile(
+                    icon: "thermometer.medium",
+                    color: GlideTheme.orange,
+                    title: "Protection",
+                    detail: "Heat & sailing guard"
+                )
+                highlightTile(
+                    icon: "chart.xyaxis.line",
+                    color: GlideTheme.teal,
+                    title: "Live Telemetry",
+                    detail: "Power flow & history"
+                )
+            }
+            .padding(.horizontal, 36)
+
+            Spacer(minLength: 24)
+
+            primaryButton("Get Started", fill: .white, ink: .black) {
+                step = 1
+            }
+            .padding(.bottom, 38)
+        }
+    }
+
+    private var glideEmblem: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color(red: 0.14, green: 0.25, blue: 0.18), Color(red: 0.07, green: 0.12, blue: 0.09)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(width: 88, height: 88)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(
+                            LinearGradient(
+                                colors: [GlideTheme.signalGreen.opacity(0.65), GlideTheme.signalGreen.opacity(0.12)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.2
+                        )
+                )
+                .shadow(color: GlideTheme.signalGreen.opacity(0.28), radius: 22, y: 10)
+
+            Image(systemName: "bolt.batteryblock.fill")
+                .font(.system(size: 40, weight: .semibold))
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [.white, GlideTheme.signalGreen],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+        }
+    }
+
+    private func highlightTile(icon: String, color: Color, title: String, detail: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(color)
+                .frame(width: 36, height: 36)
+                .background(color.opacity(0.14))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            VStack(spacing: 3) {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text(detail)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .padding(.horizontal, 8)
+        .background(Color.white.opacity(0.045))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+        )
+    }
+
+    // MARK: - Step 1: Daily Charge Limit
+
+    private var limitStep: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 16)
+
+            VStack(spacing: 8) {
+                Text("Choose your daily limit")
+                    .font(.system(size: 28, weight: .bold))
+                    .tracking(-0.4)
+                Text("You can adjust this anytime from the menu bar.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.bottom, 26)
+
+            VStack(spacing: 18) {
+                HStack(alignment: .firstTextBaseline) {
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text("\(primaryChargeLimit)")
+                            .font(.system(size: 56, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                        Text("%")
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(limitAdvice)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(limitColor)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(limitColor.opacity(0.14))
+                        .clipShape(Capsule())
+                }
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.08)).frame(height: 14)
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [GlideTheme.signalGreen, limitColor],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: max(20, geo.size.width * CGFloat(primaryChargeLimit) / 100), height: 14)
+                            .animation(.spring(response: 0.32, dampingFraction: 0.8), value: primaryChargeLimit)
+                    }
+                }
+                .frame(height: 14)
+
+                HStack(spacing: 8) {
+                    ForEach([60, 70, 80, 90, 100], id: \.self) { p in
+                        Button {
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                primaryChargeLimit = p
+                            }
+                        } label: {
+                            Text("\(p)%")
+                                .font(.subheadline.weight(.bold))
+                                .monospacedDigit()
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(
+                                    Capsule()
+                                        .fill(primaryChargeLimit == p ? Color.white : Color.white.opacity(0.06))
+                                )
+                                .foregroundStyle(primaryChargeLimit == p ? .black : .primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
-            
-            Spacer()
-            
-            HStack(spacing: 16) {
-                Button("Skip for now") {
-                    withAnimation(.spring(response: 0.6, dampingFraction: 0.8)) {
+            .padding(22)
+            .frame(maxWidth: 420)
+            .background(Color.white.opacity(0.045))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(Color.white.opacity(0.09), lineWidth: 0.5)
+            )
+            .padding(.bottom, 14)
+
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.clockwise.circle.fill")
+                    .font(.body)
+                    .foregroundStyle(GlideTheme.signalGreen)
+                Text("Launch Glide at login")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { launchAtLogin },
+                    set: { on in
+                        launchAtLogin = on
+                        do {
+                            if on {
+                                try SMAppService.mainApp.register()
+                            } else {
+                                try SMAppService.mainApp.unregister()
+                            }
+                        } catch {
+                            NSLog("[Glide] Launch at login error: \(error)")
+                        }
+                    }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 420)
+            .background(Color.white.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.white.opacity(0.07), lineWidth: 0.5)
+            )
+
+            Spacer(minLength: 24)
+
+            primaryButton("Continue", fill: .white, ink: .black) {
+                step = 2
+            }
+            .padding(.bottom, 38)
+        }
+        .padding(.horizontal, 32)
+    }
+
+    private var limitAdvice: String {
+        switch primaryChargeLimit {
+        case ...60: return "Mostly plugged in"
+        case 70: return "Desk setup"
+        case 80: return "Sweet spot"
+        case 90: return "Extra buffer"
+        default: return "No limit"
+        }
+    }
+
+    private var limitColor: Color {
+        switch primaryChargeLimit {
+        case ...80: return GlideTheme.signalGreen
+        case 90: return GlideTheme.orange
+        default: return .secondary
+        }
+    }
+
+    // MARK: - Step 2: Install Helper
+
+    private var installHelperStep: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 16)
+
+            ZStack {
+                Circle()
+                    .fill((helperSuccess ? GlideTheme.signalGreen : GlideTheme.blue).opacity(0.14))
+                    .frame(width: 84, height: 84)
+                if installing {
+                    ProgressView()
+                        .controlSize(.large)
+                } else {
+                    Image(systemName: helperSuccess ? "checkmark.shield.fill" : "lock.shield.fill")
+                        .font(.system(size: 40, weight: .semibold))
+                        .foregroundStyle(helperSuccess ? GlideTheme.signalGreen : GlideTheme.blue)
+                }
+            }
+            .padding(.bottom, 22)
+
+            VStack(spacing: 10) {
+                Text(helperSuccess ? "Helper Connected" : "Enable Hardware Control")
+                    .font(.system(size: 28, weight: .bold))
+                    .tracking(-0.4)
+
+                Text(helperSuccess
+                     ? "Your Mac is ready for hardware-level charge limiting."
+                     : installing
+                     ? installStage
+                     : "Glide installs a tiny background helper so it can manage charging safely. macOS will ask for your password once.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(3)
+                    .frame(maxWidth: 400)
+            }
+            .padding(.bottom, 22)
+
+            if helperSuccess, let engine = detectedEngine {
+                HStack(spacing: 8) {
+                    Circle().fill(GlideTheme.signalGreen).frame(width: 7, height: 7)
+                    Text("Engine: \(engine)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(GlideTheme.signalGreen)
+                    Text("·")
+                        .foregroundStyle(.tertiary)
+                    Text("Limit \(primaryChargeLimit)%")
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(GlideTheme.signalGreen.opacity(0.12))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(GlideTheme.signalGreen.opacity(0.25), lineWidth: 0.5))
+            }
+
+            if let err = errorMsg {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                    Text(err)
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(GlideTheme.signalRed)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(GlideTheme.signalRed.opacity(0.13))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(maxWidth: 410)
+            }
+
+            Spacer(minLength: 24)
+
+            if helperSuccess {
+                primaryButton("Continue", fill: GlideTheme.signalGreen, ink: .black) {
+                    step = 3
+                }
+                .padding(.bottom, 38)
+            } else {
+                VStack(spacing: 12) {
+                    Button {
+                        installHelper()
+                    } label: {
+                        Text(installing ? "Installing…" : "Install Helper")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 240, height: 46)
+                            .background(Color.white)
+                            .foregroundStyle(.black)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(installing)
+
+                    Button("Skip for now") {
                         step = 3
                     }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.tertiary)
+                    .buttonStyle(.plain)
+                    .disabled(installing)
                 }
-                .disabled(isActivating)
+                .padding(.bottom, 26)
+            }
+        }
+        .padding(.horizontal, 32)
+    }
+
+    // MARK: - Step 3: Optional Pro License
+
+    private var proStep: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 16)
+
+            ZStack {
+                Circle()
+                    .fill(GlideTheme.pink.opacity(0.14))
+                    .frame(width: 72, height: 72)
+                Image(systemName: "sparkles")
+                    .font(.system(size: 32, weight: .semibold))
+                    .foregroundStyle(GlideTheme.pink)
+            }
+            .padding(.bottom, 18)
+
+            VStack(spacing: 8) {
+                Text("Unlock Glide Pro")
+                    .font(.system(size: 28, weight: .bold))
+                    .tracking(-0.4)
+                Text("Optional one-time upgrade. Free forever for core limiting.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.bottom, 20)
+
+            // Compact Pro feature pills
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                proChip("Sailing", icon: "wind")
+                proChip("Heat Guard", icon: "thermometer.sun.fill")
+                proChip("Schedules", icon: "brain.head.profile")
+                proChip("Discharge", icon: "minus.circle")
+                proChip("Calibration", icon: "arrow.triangle.2.circlepath")
+                proChip("MagSafe LED", icon: "lightbulb.fill")
+            }
+            .frame(maxWidth: 380)
+            .padding(.bottom, 20)
+
+            VStack(spacing: 10) {
+                TextField("XXXX-XXXX-XXXX-XXXX", text: $licenseKey)
+                    .textFieldStyle(.plain)
+                    .font(.system(.callout, design: .monospaced))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .background(Color.white.opacity(0.05))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                    )
+                    .frame(maxWidth: 330)
+                    .disabled(isActivating)
+
+                if let error = activationError {
+                    Text(error.contains("license_key not found") ? "Invalid license key." : error)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(GlideTheme.signalRed)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 330)
+                }
+
+                Link("Get a license — $5 once ↗", destination: URL(string: "https://glide-macos.vercel.app/#pricing")!)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 24)
+
+            HStack(spacing: 12) {
+                Button("Maybe Later") {
+                    step = 4
+                }
                 .buttonStyle(.plain)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
-                .background(Color.white.opacity(0.05))
-                // Using .cornerRadius(100) instead of Capsule() for macOS background shape
-                .cornerRadius(100)
-                
+                .font(.body.weight(.medium))
+                .frame(width: 140, height: 44)
+                .background(Color.white.opacity(0.08))
+                .clipShape(Capsule())
+                .disabled(isActivating)
+
                 Button(action: activatePro) {
                     if isActivating {
-                        ProgressView()
-                            .controlSize(.small)
+                        ProgressView().controlSize(.small)
                     } else {
-                        Text("Activate Pro")
+                        Text("Activate")
                             .font(.body.weight(.semibold))
                     }
                 }
                 .buttonStyle(.plain)
-                .frame(width: 180, height: 44)
-                .background(GlideTheme.pink)
+                .frame(width: 140, height: 44)
+                .background(licenseKey.trimmingCharacters(in: .whitespaces).isEmpty ? Color.white.opacity(0.18) : GlideTheme.pink)
                 .foregroundStyle(.white)
-                .cornerRadius(100)
-                .shadow(color: GlideTheme.pink.opacity(0.4), radius: 8, y: 4)
+                .clipShape(Capsule())
                 .disabled(licenseKey.trimmingCharacters(in: .whitespaces).isEmpty || isActivating)
             }
-            .padding(.bottom, 40)
+            .padding(.bottom, 38)
         }
-        .padding(20)
+        .padding(.horizontal, 32)
         .onChange(of: licenseManager.status) { _, newStatus in
             if case .licensed = newStatus {
-                withAnimation(.spring(response: 0.6, dampingFraction: 0.8)) {
-                    step = 3
-                }
+                step = 4
             }
         }
     }
-    
-    // MARK: - Step 3: Thank You
-    private var thankYouStep: some View {
-        VStack(spacing: 24) {
-            Image(systemName: "battery.100.bolt")
-                .font(.system(size: 80))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [GlideTheme.signalGreen, GlideTheme.teal],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .shadow(color: GlideTheme.signalGreen.opacity(0.4), radius: 15, y: 5)
-                .padding(.top, 40)
-            
+
+    private func proChip(_ label: String, icon: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(GlideTheme.pink)
+            Text(label)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 7)
+        .background(Color.white.opacity(0.04))
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.07), lineWidth: 0.5))
+    }
+
+    // MARK: - Step 4: Ready
+
+    private var readyStep: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 16)
+
+            // Crisp simulated macOS menu bar
             VStack(spacing: 12) {
-                Text("You're all set!")
-                    .font(.system(size: 32, weight: .heavy, design: .default))
-                
-                Text("Thank you for choosing Glide!")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 14) {
+                    Image(systemName: "wifi")
+                    Image(systemName: "magnifyingglass")
+                    Image(systemName: "switch.2")
+                    HStack(spacing: 5) {
+                        Image(systemName: "battery.75percent")
+                            .foregroundStyle(GlideTheme.signalGreen)
+                        Text("\(primaryChargeLimit)%")
+                            .font(.caption.weight(.bold))
+                            .monospacedDigit()
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(GlideTheme.signalGreen.opacity(0.18))
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(GlideTheme.signalGreen.opacity(0.45), lineWidth: 0.75)
+                    )
+                    Text("9:41")
+                        .font(.caption.weight(.medium))
+                        .monospacedDigit()
+                }
+                .font(.caption)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(Color.white.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.white.opacity(0.1), lineWidth: 0.5)
+                )
+
+                Text("Click the Glide icon anytime in your top-right menu bar")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
             }
-            Spacer()
-            
-            Button {
+            .padding(.bottom, 28)
+
+            VStack(spacing: 10) {
+                Text("You’re all set")
+                    .font(.system(size: 32, weight: .bold))
+                    .tracking(-0.6)
+
+                Text("Holding your battery at \(primaryChargeLimit)%\(detectedEngine.map { " via \($0)" } ?? "").")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
+            Spacer(minLength: 24)
+
+            primaryButton("Open Glide", fill: GlideTheme.signalGreen, ink: .black) {
                 onComplete()
-                // Delay popover open so the onboarding window fully closes first
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                     NotificationCenter.default.post(name: NSNotification.Name("ResetToBatteryTab"), object: nil)
                     NotificationCenter.default.post(name: NSNotification.Name("OpenPopover"), object: nil)
                 }
-            } label: {
-                Text("Continue")
-                    .font(.body.weight(.semibold))
-                    .padding(.horizontal, 32)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity)
-                    .background(GlideTheme.signalGreen)
-                    .foregroundStyle(.black)
-                    .cornerRadius(100)
-                    .contentShape(Rectangle())
-                    .shadow(color: GlideTheme.signalGreen.opacity(0.4), radius: 8, y: 4)
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 40)
-            .padding(.bottom, 20)
+            .padding(.bottom, 38)
         }
-        .padding(20)
+        .padding(.horizontal, 32)
     }
-    
-    // MARK: - Logic
+
+    // MARK: - Helpers
+
+    private func primaryButton(_ title: String, fill: Color, ink: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.body.weight(.semibold))
+                .frame(width: 240, height: 46)
+                .background(fill)
+                .foregroundStyle(ink)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func activatePro() {
         activationError = nil
         isActivating = true
         Task {
             do {
                 try await licenseManager.activateLicense(key: licenseKey)
-                // Success — move to thank you step directly
                 isActivating = false
-                withAnimation(.spring(response: 0.6, dampingFraction: 0.8)) {
-                    step = 3
-                }
+                step = 4
             } catch {
                 activationError = error.localizedDescription
                 isActivating = false
             }
         }
     }
-    
+
+    private func friendlyEngine(from pingReply: String) -> String {
+        guard let open = pingReply.lastIndex(of: "("),
+              let close = pingReply.lastIndex(of: ")"),
+              open < close else { return "Connected" }
+        let raw = String(pingReply[pingReply.index(after: open)..<close])
+        switch raw {
+        case "nativePowerUI": return "PowerUI"
+        case "smcFirmware": return "SMC (bfF0)"
+        case "smcLegacyCHTE": return "SMC (CHTE)"
+        case "smcLegacyCH0B": return "SMC (CH0B)"
+        case "smcLegacyBCLM": return "SMC (BCLM)"
+        case "smcAdapter": return "Adapter"
+        default: return raw
+        }
+    }
+
     private func verifyDaemonAlive(retryCount: Int = 0) {
+        installStage = "Verifying hardware connection…"
         let conn = NSXPCConnection(machServiceName: GlideXPC.serviceName, options: .privileged)
         conn.remoteObjectInterface = NSXPCInterface(with: GlideDaemonProtocol.self)
         conn.resume()
-        
+
         let proxy = conn.remoteObjectProxyWithErrorHandler { err in
             DispatchQueue.main.async {
-                if retryCount < 10 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                conn.invalidate()
+                if retryCount < 12 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                         self.verifyDaemonAlive(retryCount: retryCount + 1)
                     }
                 } else {
                     self.installing = false
-                    self.errorMsg = "The helper could not be reached. Error: \(err.localizedDescription)"
+                    self.errorMsg = "Helper could not be reached: \(err.localizedDescription)"
                 }
             }
         }
-        
+
         guard let daemon = proxy as? GlideDaemonProtocol else { return }
-        
-        let reply: (Int) -> Void = { _ in
-            DispatchQueue.main.async {
-                conn.invalidate()
-                self.installing = false
-                withAnimation(.easeIn(duration: 0.5)) {
-                    self.helperSuccess = true
+        let chosenLimit = primaryChargeLimit
+
+        daemon.ping { reply in
+            let engineLabel = self.friendlyEngine(from: reply)
+            daemon.setLimit(chosenLimit) { _ in
+                DispatchQueue.main.async {
+                    conn.invalidate()
+                    self.detectedEngine = engineLabel
+                    self.installing = false
+                    DaemonModel.shared?.connect()
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                        self.helperSuccess = true
+                    }
+                    AppDelegate.shared?.bringOnboardingToFront()
                 }
             }
         }
-        daemon.getLimit(withReply: reply)
     }
-    
+
     private func installHelper() {
         let bundlePath = Bundle.main.bundlePath
         let daemonSource = "\(bundlePath)/Contents/MacOS/glide-daemon"
         let plistSource = "\(bundlePath)/Contents/Library/LaunchDaemons/com.abhinav.glide-daemon.plist"
-        
+
         let script = """
         do shell script "launchctl bootout system/com.abhinav.glide-daemon 2>/dev/null || launchctl unload -w /Library/LaunchDaemons/com.abhinav.glide-daemon.plist 2>/dev/null || true; rm -f /Library/PrivilegedHelperTools/glide-daemon 2>/dev/null || true; mkdir -p /Library/PrivilegedHelperTools && cp -f '\(daemonSource)' /Library/PrivilegedHelperTools/glide-daemon && chown root:wheel /Library/PrivilegedHelperTools/glide-daemon && chmod 755 /Library/PrivilegedHelperTools/glide-daemon && cp -f '\(plistSource)' /Library/LaunchDaemons/com.abhinav.glide-daemon.plist && chown root:wheel /Library/LaunchDaemons/com.abhinav.glide-daemon.plist && chmod 644 /Library/LaunchDaemons/com.abhinav.glide-daemon.plist && (launchctl bootstrap system /Library/LaunchDaemons/com.abhinav.glide-daemon.plist 2>/dev/null || launchctl load -w /Library/LaunchDaemons/com.abhinav.glide-daemon.plist) && launchctl kickstart -k system/com.abhinav.glide-daemon" with administrator privileges
         """
-        
-        var error: NSDictionary?
-        if let appleScript = NSAppleScript(source: script) {
-            self.installing = true
-            self.errorMsg = nil
-            
-            DispatchQueue.global(qos: .userInitiated).async {
-                appleScript.executeAndReturnError(&error)
-                
-                DispatchQueue.main.async {
-                    // Only bring the onboarding window back to front — never touch other windows
-                    // (the old fallback activated ALL windows including the popover)
-                    if let onboardingWindow = NSApp.windows.first(where: {
-                        $0.contentView is NSHostingView<OnboardingView>
-                    }) {
-                        onboardingWindow.makeKeyAndOrderFront(nil)
-                    }
-                    NSApp.activate(ignoringOtherApps: true)
-                    
-                    if let err = error {
-                        self.installing = false
-                        let errorNumber = err[NSAppleScript.errorNumber] as? Int
-                        if errorNumber == -128 {
-                            self.errorMsg = "Authentication was canceled."
-                        } else {
-                            let msg = err[NSAppleScript.errorMessage] as? String ?? "Unknown error"
-                            self.errorMsg = "Failed to install helper: \(msg)"
-                        }
+
+        guard let appleScript = NSAppleScript(source: script) else {
+            errorMsg = "Internal error preparing helper installer."
+            return
+        }
+
+        installing = true
+        installStage = "Waiting for administrator approval…"
+        errorMsg = nil
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            var error: NSDictionary?
+            appleScript.executeAndReturnError(&error)
+
+            DispatchQueue.main.async {
+                // Always restore focus reliably after SecurityAgent closes.
+                AppDelegate.shared?.bringOnboardingToFront()
+
+                if let err = error {
+                    self.installing = false
+                    let errorNumber = err[NSAppleScript.errorNumber] as? Int
+                    if errorNumber == -128 {
+                        self.errorMsg = "Password prompt was canceled."
                     } else {
-                        self.verifyDaemonAlive()
+                        let msg = err[NSAppleScript.errorMessage] as? String ?? "Unknown error"
+                        self.errorMsg = "Failed to install helper: \(msg)"
                     }
+                } else {
+                    self.verifyDaemonAlive()
                 }
             }
-        } else {
-            self.errorMsg = "Internal error."
         }
     }
 }

@@ -404,7 +404,10 @@ struct PopoverView: View {
             .frame(height: 18)
 
             HStack {
-                if let tr = model.timeRemaining {
+                if let eta = model.etaToLimit {
+                    Text(eta)
+                        .foregroundStyle(GlideTheme.signalGreen)
+                } else if let tr = model.timeRemaining {
                     Text(tr)
                 } else {
                     Text(s.isPluggedIn ? "Power Adapter" : "Battery")

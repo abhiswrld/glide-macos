@@ -75,6 +75,7 @@ struct HistoryView: View {
 
                 healthChart
                 rawCapacitySection
+                insightsSection
                 cycleChart
             }
             .padding(.horizontal, 16)
@@ -303,6 +304,92 @@ struct HistoryView: View {
         .background(Color.white.opacity(0.02))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.05), lineWidth: 1))
+    }
+
+    private var insightsSection: some View {
+        let entries = filteredEntries.sorted { $0.date < $1.date }
+        let spanDays: Double = {
+            guard let first = entries.first, let last = entries.last else { return 0 }
+            return max(0, last.date.timeIntervalSince(first.date) / 86400.0)
+        }()
+
+        let capacityDeltaText: String = {
+            guard let first = entries.first?.maxCapacity,
+                  let last = entries.last?.maxCapacity,
+                  entries.count >= 2 else { return "Needs 2+ days" }
+            let delta = last - first
+            if delta == 0 { return "Steady" }
+            return delta > 0 ? "+\(delta) mAh" : "−\(abs(delta)) mAh"
+        }()
+
+        let cyclePaceText: String = {
+            guard let first = entries.first,
+                  let last = entries.last,
+                  spanDays >= 7 else { return "Needs 7+ days" }
+            let deltaCycles = max(0, last.cycleCount - first.cycleCount)
+            let perYear = Int((Double(deltaCycles) / spanDays * 365.0).rounded())
+            return "~\(perYear) / yr"
+        }()
+
+        let projectionText: String = {
+            let currentHealth = model.snapshot?.healthPercent ?? entries.last?.healthPercent ?? 0
+            guard currentHealth > 0 else { return "—" }
+            if currentHealth <= 80 { return "At/below 80%" }
+            guard let first = entries.first,
+                  let last = entries.last,
+                  spanDays >= 14 else { return "Needs 14+ days" }
+            let loss = first.healthPercent - last.healthPercent
+            guard loss > 0 else { return "Holding steady" }
+            let lossPerMonth = (Double(loss) / spanDays) * 30.0
+            let monthsLeft = Int((Double(currentHealth - 80) / lossPerMonth).rounded())
+            if monthsLeft >= 24 {
+                return "~\(monthsLeft / 12)y \(monthsLeft % 12)m"
+            }
+            return "~\(max(1, monthsLeft)) mo"
+        }()
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Health Insights", systemImage: "sparkles")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(timeRange.rawValue)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(spacing: 0) {
+                insightRow(label: "Capacity Trend", value: capacityDeltaText, color: GlideTheme.pink)
+                insightDivider
+                insightRow(label: "Cycle Pace", value: cyclePaceText, color: GlideTheme.teal)
+                insightDivider
+                insightRow(label: "Est. to 80%", value: projectionText, color: GlideTheme.signalGreen)
+            }
+        }
+        .glassCard()
+    }
+
+    private func insightRow(label: String, value: String, color: Color) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer()
+            Text(value)
+                .font(.caption.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.vertical, 7)
+    }
+
+    private var insightDivider: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.06))
+            .frame(height: 0.5)
     }
 
     // MARK: - Cycle Chart

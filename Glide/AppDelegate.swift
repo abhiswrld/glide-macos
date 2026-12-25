@@ -11,6 +11,7 @@ import GlideCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
+    nonisolated(unsafe) static var shared: AppDelegate?
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
     private let model = BatteryModel()
@@ -32,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppDelegate.shared = self
         NotificationCenter.default.addObserver(self, selector: #selector(handleTriggerOnboarding), name: NSNotification.Name("TriggerOnboarding"), object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(showDashboardWindow), name: NSNotification.Name("OpenDashboard"), object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(showPopover), name: NSNotification.Name("OpenPopover"), object: nil)
@@ -198,7 +200,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
     
     @objc private func handleTriggerOnboarding() {
-        showOnboardingWindow()
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.showOnboardingWindow()
+        }
     }
     
     @objc func showDashboardWindow() {
@@ -260,7 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 450, height: 400),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 530),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -268,20 +275,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
+        window.backgroundColor = .clear
+        window.isOpaque = false
         window.center()
         window.contentView = NSHostingView(rootView: view)
         window.isReleasedWhenClosed = false
-        window.level = .floating  // Ensure it appears above everything
+        window.level = .floating
+        window.collectionBehavior = [.moveToActiveSpace]
         window.delegate = self
         
         self.onboardingWindow = window
-        window.makeKeyAndOrderFront(nil)
+        bringOnboardingToFront()
+    }
+
+    func bringOnboardingToFront() {
+        guard let window = onboardingWindow else { return }
+        window.level = .floating
         NSApp.activate(ignoringOtherApps: true)
-        
-        // Drop back to normal level after it's visible so it behaves like a regular window
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            window.level = .normal
-        }
+        window.orderFrontRegardless()
+        window.makeKeyAndOrderFront(nil)
     }
     
     func windowWillClose(_ notification: Notification) {
