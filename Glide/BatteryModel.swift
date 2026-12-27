@@ -808,6 +808,11 @@ final class BatteryModel: ObservableObject {
         }
     }
 
+    func clearSessions() {
+        recentSessions = []
+        try? FileManager.default.removeItem(at: Self.sessionsURL)
+    }
+
     private static func loadSessions() -> [ChargingSession] {
         guard FileManager.default.fileExists(atPath: sessionsURL.path),
               let data = try? Data(contentsOf: sessionsURL) else { return [] }

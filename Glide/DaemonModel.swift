@@ -14,6 +14,7 @@ final class DaemonModel: ObservableObject {
 
     @Published var limit: Int?
     @Published var lastError: String?
+    @Published var lastHardwareError: String?
     @Published var isConnected: Bool = false
     @Published var backendName: String?
 
@@ -134,16 +135,31 @@ final class DaemonModel: ObservableObject {
     func setForceDischarge(_ enabled: Bool) {
         let p = proxy
         p.setForceDischarge(enabled) { error in
-            if let error {
-                print("Failed to set force discharge: \(error)")
+            Task { @MainActor in
+                guard let m = DaemonModel.shared else { return }
+                if let error {
+                    m.lastHardwareError = "Force Discharge: \(error)"
+                    if enabled {
+                        UserDefaults.standard.set(false, forKey: "forceDischargeEnabled")
+                        UserDefaults.standard.set(false, forKey: "isForceDischarging")
+                    }
+                } else {
+                    m.lastHardwareError = nil
+                }
             }
         }
     }
+
     func setMagSafeLED(_ color: Int) {
         let p = proxy
         p.setMagSafeLED(color) { error in
-            if let error {
-                print("Failed to set MagSafe LED: \(error)")
+            Task { @MainActor in
+                guard let m = DaemonModel.shared else { return }
+                if let error {
+                    m.lastHardwareError = "MagSafe LED: \(error)"
+                } else {
+                    m.lastHardwareError = nil
+                }
             }
         }
     }

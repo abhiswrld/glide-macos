@@ -12,6 +12,7 @@ import GlideCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     nonisolated(unsafe) static var shared: AppDelegate?
+    var isUninstalling = false
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
     private let model = BatteryModel()
@@ -109,6 +110,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             self.scrollMonitor = nil
         }
         ShortcutManager.shared.stop()
+        if isUninstalling {
+            NSLog("[Glide] applicationWillTerminate: uninstalling, skipping daemon call")
+            return
+        }
         if UserDefaults.standard.bool(forKey: "keepLimitOnQuit") {
             NSLog("[Glide] applicationWillTerminate: keeping charge limit active")
             return

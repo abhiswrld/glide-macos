@@ -64,6 +64,7 @@ struct PopoverView: View {
     
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var smartCharging = SmartChargingModel.shared
+    @ObservedObject private var sparkle = SparkleManager.shared
 
     @State private var draggingLimit: Double?
     @State private var selectedTab: GlideTab = .battery
@@ -717,13 +718,33 @@ struct PopoverView: View {
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.tertiary)
             Spacer()
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(daemon.limit != nil ? GlideTheme.signalGreen : GlideTheme.signalRed)
-                    .frame(width: 6, height: 6)
-                Text(daemon.limit != nil ? "Connected" : "Disconnected")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.tertiary)
+            if let updateVersion = sparkle.availableUpdateVersion {
+                Button {
+                    sparkle.checkForUpdates()
+                } label: {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(GlideTheme.blue)
+                            .frame(width: 6, height: 6)
+                        Text("Update \(updateVersion)")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(GlideTheme.blue)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(GlideTheme.blue.opacity(0.14))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            } else {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(daemon.limit != nil ? GlideTheme.signalGreen : GlideTheme.signalRed)
+                        .frame(width: 6, height: 6)
+                    Text(daemon.limit != nil ? "Connected" : "Disconnected")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.tertiary)
+                }
             }
             Spacer()
             Button {
@@ -1082,6 +1103,36 @@ struct PopoverView: View {
             .glassCard()
             .disabled(!license.isPro)
             .opacity(license.isPro ? 1.0 : 0.6)
+
+            if let hwErr = daemon.lastHardwareError {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(GlideTheme.orange)
+                    Text(hwErr)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button {
+                        daemon.lastHardwareError = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(GlideTheme.orange.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(GlideTheme.orange.opacity(0.22), lineWidth: 0.5)
+                )
+                .padding(.top, 8)
+            }
         }
     }
     

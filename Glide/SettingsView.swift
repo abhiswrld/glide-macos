@@ -1,6 +1,19 @@
 import SwiftUI
 import ServiceManagement
+import UniformTypeIdentifiers
 import GlideCore
+
+private struct GlideSettingsBackup: Codable {
+    var schemaVersion: Int = 1
+    var exportedAt: Date = Date()
+    var appVersion: String = GlideCore.version
+    var boolPrefs: [String: Bool]
+    var intPrefs: [String: Int]
+    var stringPrefs: [String: String]
+    var profiles: [String: GlideProfileConfig]
+    var shortcuts: [String: GlideKeyCombo]
+    var manualSchedule: [Int: [ManualScheduleEntry]]
+}
 
 struct SettingsView: View {
     @EnvironmentObject var model: BatteryModel
@@ -28,6 +41,7 @@ struct SettingsView: View {
     @State private var showActivationSheet = false
     @State private var isProBadgeHovered = false
     @State private var copiedDiagnostics = false
+    @State private var backupMessage: (text: String, isError: Bool)?
     @State private var expandedProfile: GlideProfile?
     @State private var profileRevision = 0
     @State private var recordingShortcut: GlideShortcutAction?
@@ -44,6 +58,7 @@ struct SettingsView: View {
                 preferencesSection
                 profilesSection
                 hardwareSection
+                backupSection
                 aboutSection
                 dangerZoneSection
             }
@@ -811,6 +826,177 @@ struct SettingsView: View {
         }
     }
     
+    // MARK: - Backup & Restore
+
+    private var backupSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("Backup")
+
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button {
+                        exportSettingsBackup()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.caption.weight(.semibold))
+                            Text("Export Settings")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(Color.white.opacity(0.07))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        importSettingsBackup()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "square.and.arrow.down")
+                                .font(.caption.weight(.semibold))
+                            Text("Import Settings")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(Color.white.opacity(0.07))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if let msg = backupMessage {
+                    Text(msg.text)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(msg.isError ? GlideTheme.signalRed : GlideTheme.signalGreen)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                } else {
+                    Text("Saves preferences, 5 profiles, shortcuts, and schedules as JSON.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .glassCard()
+        }
+    }
+
+    private static let backupBoolKeys = [
+        "sailingEnabled", "heatProtectionEnabled", "smartChargingEnabled",
+        "showPercentInMenuBar", "showTempInMenuBar", "showWattsInMenuBar",
+        "showETAInMenuBar", "menuBarScrollLimitEnabled", "hideDockIcon",
+        "systemNotifications", "lowBatteryAlertEnabled", "thermalAlertEnabled",
+        "healthDropAlertEnabled", "keepLimitOnQuit",
+    ]
+    private static let backupIntKeys = [
+        "primaryChargeLimit", "sailingDelta", "sailingLowerLimit",
+        "heatProtectionThreshold", "smartPrechargeLeadMinutes",
+        "lowBatteryAlertThreshold", "thermalAlertThreshold",
+    ]
+    private static let backupStringKeys = [
+        "menuBarIcon", "temperatureUnit", "magsafeLEDMode",
+    ]
+
+    private func exportSettingsBackup() {
+        let defaults = UserDefaults.standard
+        var bools: [String: Bool] = [:]
+        for k in Self.backupBoolKeys { bools[k] = defaults.bool(forKey: k) }
+        var ints: [String: Int] = [:]
+        for k in Self.backupIntKeys { ints[k] = defaults.integer(forKey: k) }
+        var strings: [String: String] = [:]
+        for k in Self.backupStringKeys {
+            if let v = defaults.string(forKey: k) { strings[k] = v }
+        }
+        var profiles: [String: GlideProfileConfig] = [:]
+        for p in GlideProfile.allCases { profiles[p.rawValue] = p.config }
+        var shortcuts: [String: GlideKeyCombo] = [:]
+        for a in GlideShortcutAction.allCases {
+            if let c = shortcutManager.combo(for: a) { shortcuts[a.rawValue] = c }
+        }
+
+        let payload = GlideSettingsBackup(
+            boolPrefs: bools,
+            intPrefs: ints,
+            stringPrefs: strings,
+            profiles: profiles,
+            shortcuts: shortcuts,
+            manualSchedule: SmartChargingModel.shared.manualSchedule
+        )
+
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Glide-Settings-Backup.json"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.dateEncodingStrategy = .iso8601
+            do {
+                let data = try encoder.encode(payload)
+                try data.write(to: url, options: .atomic)
+                showBackupStatus("Exported settings backup.", isError: false)
+            } catch {
+                showBackupStatus("Export failed: \(error.localizedDescription)", isError: true)
+            }
+        }
+    }
+
+    private func importSettingsBackup() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                let data = try Data(contentsOf: url)
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .iso8601
+                let payload = try decoder.decode(GlideSettingsBackup.self, from: data)
+
+                let defaults = UserDefaults.standard
+                for (k, v) in payload.boolPrefs where Self.backupBoolKeys.contains(k) {
+                    defaults.set(v, forKey: k)
+                }
+                for (k, v) in payload.intPrefs where Self.backupIntKeys.contains(k) {
+                    defaults.set(v, forKey: k)
+                }
+                for (k, v) in payload.stringPrefs where Self.backupStringKeys.contains(k) {
+                    defaults.set(v, forKey: k)
+                }
+                for (raw, cfg) in payload.profiles {
+                    if let p = GlideProfile(rawValue: raw) {
+                        p.saveConfig(cfg)
+                    }
+                }
+                for action in GlideShortcutAction.allCases {
+                    shortcutManager.setCombo(payload.shortcuts[action.rawValue], for: action)
+                }
+                SmartChargingModel.shared.manualSchedule = payload.manualSchedule
+                SmartChargingModel.shared.saveManualSchedule()
+
+                if let restoredLimit = payload.intPrefs["primaryChargeLimit"], (60...100).contains(restoredLimit) {
+                    daemon.setLimit(restoredLimit, persist: true)
+                }
+                profileRevision += 1
+                showBackupStatus("Restored settings, profiles & schedule.", isError: false)
+            } catch {
+                showBackupStatus("Invalid backup file.", isError: true)
+            }
+        }
+    }
+
+    private func showBackupStatus(_ text: String, isError: Bool) {
+        backupMessage = (text, isError)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+            backupMessage = nil
+        }
+    }
+
     // MARK: - About
     
     private var aboutSection: some View {
@@ -975,30 +1161,102 @@ struct SettingsView: View {
     private func uninstallGlide() {
         let alert = NSAlert()
         alert.messageText = "Uninstall Glide?"
-        alert.informativeText = "This will reset your charge limit to 100%, remove the background daemon and preferences, and move Glide to the Trash. You will be prompted for your password."
+        alert.informativeText = "This will reset your charge limit to 100%, remove the background helper, preferences, and history, and move Glide to the Trash. You will be prompted for your password."
         alert.addButton(withTitle: "Uninstall")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .critical
-        
-        let response = alert.runModal()
-        if response == .alertFirstButtonReturn {
-            let appPath = Bundle.main.bundlePath
-            let script = """
-            do shell script "/bin/sh -c '(/Library/PrivilegedHelperTools/glide-daemon set 100 2>/dev/null || true); (launchctl bootout system/com.abhinav.glide-daemon 2>/dev/null || launchctl unload -w /Library/LaunchDaemons/com.abhinav.glide-daemon.plist 2>/dev/null || true); rm -f /Library/LaunchDaemons/com.abhinav.glide-daemon.plist; rm -f /Library/PrivilegedHelperTools/glide-daemon; rm -f ~/Library/Preferences/com.abhinav.Glide.plist ~/Library/Preferences/com.abhiswrld.Glide.plist; rm -f /var/root/Library/Preferences/com.abhinav.glide-daemon.plist; if [ -d \"\(appPath)\" ]; then rm -rf \"\(appPath)\"; fi'" with administrator privileges
-            """
-            
-            DispatchQueue.global(qos: .userInitiated).async {
-                var error: NSDictionary?
-                if let appleScript = NSAppleScript(source: script) {
-                    appleScript.executeAndReturnError(&error)
-                    DispatchQueue.main.async {
-                        if error == nil {
-                            NSApp.terminate(nil)
-                        } else {
-                            print("Uninstall failed: \(String(describing: error))")
-                        }
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        // Save current state in case the user cancels the password prompt
+        let previousLimitRaw = UserDefaults.standard.integer(forKey: "primaryChargeLimit")
+        let previousLimit = previousLimitRaw == 0 ? 80 : previousLimitRaw
+        let previousFD = UserDefaults.standard.bool(forKey: "forceDischargeEnabled")
+
+        let shellScript = """
+        (/Library/PrivilegedHelperTools/glide-daemon set 100 >/dev/null 2>&1 || true)
+        (launchctl bootout system/com.abhinav.glide-daemon >/dev/null 2>&1 || launchctl unload -w /Library/LaunchDaemons/com.abhinav.glide-daemon.plist >/dev/null 2>&1 || true)
+        rm -f /Library/LaunchDaemons/com.abhinav.glide-daemon.plist /Library/PrivilegedHelperTools/glide-daemon /var/root/Library/Preferences/com.abhinav.glide-daemon.plist
+        """
+        let escapedForAppleScript = shellScript
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "; ")
+        let appleScriptSource = "do shell script \"\(escapedForAppleScript)\" with administrator privileges"
+
+        let home = NSHomeDirectory()
+        let appURL = Bundle.main.bundleURL
+
+        // Reset active adapter/LED states before booting out the helper
+        daemon.setForceDischarge(false)
+        daemon.setMagSafeLED(0)
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            var error: NSDictionary?
+            let script = NSAppleScript(source: appleScriptSource)
+            script?.executeAndReturnError(&error)
+
+            DispatchQueue.main.async {
+                if let error {
+                    // Restore prior hardware state if user cancelled or auth failed
+                    if previousFD {
+                        self.daemon.setForceDischarge(true)
+                    } else {
+                        self.daemon.setLimit(previousLimit, persist: false)
                     }
+                    let code = error[NSAppleScript.errorNumber] as? Int ?? 0
+                    if code == -128 { return } // User clicked Cancel in password prompt
+                    let errAlert = NSAlert()
+                    errAlert.messageText = "Uninstall failed"
+                    errAlert.informativeText = (error[NSAppleScript.errorMessage] as? String)
+                        ?? "Could not remove the background helper. Please check your password and try again."
+                    errAlert.alertStyle = .warning
+                    errAlert.runModal()
+                    return
                 }
+
+                // Mark uninstalling so applicationWillTerminate skips daemon XPC & pref writes
+                AppDelegate.shared?.isUninstalling = true
+                if #available(macOS 13.0, *) {
+                    try? SMAppService.mainApp.unregister()
+                }
+
+                // Clean up user-owned data & preferences using real home directory (not root's ~)
+                let fm = FileManager.default
+                let userPaths = [
+                    "\(home)/Library/Application Support/Glide",
+                    "\(home)/Library/Caches/com.abhiswrld.Glide",
+                    "\(home)/Library/Caches/com.abhinav.Glide",
+                    "\(home)/Library/Preferences/com.abhiswrld.Glide.plist",
+                    "\(home)/Library/Preferences/com.abhinav.Glide.plist",
+                ]
+                for path in userPaths where fm.fileExists(atPath: path) {
+                    try? fm.removeItem(atPath: path)
+                }
+                for domain in ["com.abhiswrld.Glide", "com.abhinav.Glide"] {
+                    UserDefaults.standard.removePersistentDomain(forName: domain)
+                }
+                if let bundleID = Bundle.main.bundleIdentifier {
+                    UserDefaults.standard.removePersistentDomain(forName: bundleID)
+                }
+                UserDefaults.standard.synchronize()
+
+                // Move app bundle to Trash (only matches alert text and respects Finder/macOS)
+                var trashError: String?
+                do {
+                    try fm.trashItem(at: appURL, resultingItemURL: nil)
+                } catch {
+                    trashError = error.localizedDescription
+                }
+
+                if let trashError {
+                    let doneAlert = NSAlert()
+                    doneAlert.messageText = "Helper Removed"
+                    doneAlert.informativeText = "The background helper and data were removed, but Glide couldn’t be moved to the Trash automatically (\(trashError)). You can drag it to the Trash manually."
+                    doneAlert.runModal()
+                }
+
+                NSApp.terminate(nil)
             }
         }
     }

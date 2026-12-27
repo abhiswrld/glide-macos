@@ -346,6 +346,43 @@ struct HistoryView: View {
                             }
                         }
                     }
+
+                    HStack(spacing: 8) {
+                        Button {
+                            exportSessionsCSV()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.caption2.weight(.semibold))
+                                Text("Export CSV")
+                                    .font(.caption2.weight(.semibold))
+                            }
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .background(Color.white.opacity(0.05))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            confirmClearSessions()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "trash")
+                                    .font(.caption2.weight(.semibold))
+                                Text("Clear")
+                                    .font(.caption2.weight(.semibold))
+                            }
+                            .foregroundStyle(GlideTheme.signalRed.opacity(0.9))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(GlideTheme.signalRed.opacity(0.10))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.top, 4)
                 }
             } else {
                 VStack(spacing: 4) {
@@ -741,6 +778,35 @@ struct HistoryView: View {
                 lines.append("\(iso.string(from: entry.date)),\(entry.healthPercent),\(entry.cycleCount),\(maxCap),\(designCap)")
             }
             try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private func exportSessionsCSV() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = "Glide-Charging-Sessions.csv"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            let iso = ISO8601DateFormatter()
+            var lines = ["started_at,ended_at,start_percent,end_percent,duration_minutes,peak_watts,peak_temp_c,samples"]
+            for s in model.recentSessions {
+                let endStr = s.endedAt.map { iso.string(from: $0) } ?? ""
+                let tempStr = s.peakTempC > 0 ? String(format: "%.1f", s.peakTempC) : ""
+                lines.append("\(iso.string(from: s.startedAt)),\(endStr),\(s.startPercent),\(s.endPercent),\(s.durationMinutes),\(String(format: "%.1f", s.peakWatts)),\(tempStr),\(s.points.count)")
+            }
+            try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private func confirmClearSessions() {
+        let alert = NSAlert()
+        alert.messageText = "Clear Charging Sessions?"
+        alert.informativeText = "This removes your saved charging session log. Your daily battery health history will not be affected."
+        alert.addButton(withTitle: "Clear")
+        alert.addButton(withTitle: "Cancel")
+        alert.alertStyle = .warning
+        if alert.runModal() == .alertFirstButtonReturn {
+            model.clearSessions()
         }
     }
 
