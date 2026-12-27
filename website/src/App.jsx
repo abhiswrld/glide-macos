@@ -87,7 +87,7 @@ const FAQS = [
 ]
 
 export default function App() {
-  const [remainingFree, setRemainingFree] = useState(250)
+  const [remainingFree, setRemainingFree] = useState(null)
   const [activeShowcase, setActiveShowcase] = useState('limit')
   const [openFaq, setOpenFaq] = useState(-1)
 
@@ -119,7 +119,7 @@ export default function App() {
   }, [])
 
   const checkoutUrl = `${CHECKOUT_BASE_URL}${
-    remainingFree > 0 ? '?checkout[discount_code]=EARLYBIRD' : ''
+    remainingFree !== null && remainingFree > 0 ? '?checkout[discount_code]=EARLYBIRD' : ''
   }`
 
   const showcase = SHOWCASE_TABS.find((t) => t.id === activeShowcase) ?? SHOWCASE_TABS[0]
@@ -174,7 +174,7 @@ export default function App() {
                   <ArrowUpRight size={15} strokeWidth={2} />
                 </a>
                 <a href="#pricing" className="cta-pill outline">
-                  Pro — $5 once
+                  Pro — $10 once
                 </a>
               </div>
 
@@ -296,7 +296,7 @@ export default function App() {
               <div className="price-col pro">
                 <div className="price-head">
                   <span className="tier-name green">Pro · One-time</span>
-                  <span className="price-num tabular">$5</span>
+                  <span className="price-num tabular">$10</span>
                 </div>
                 <ul className="price-items">
                   <li>Everything in Free · 7-day free trial</li>
@@ -315,7 +315,7 @@ export default function App() {
                     Get Glide Pro
                     <ArrowUpRight size={15} />
                   </a>
-                  {remainingFree > 0 && (
+                  {remainingFree !== null && remainingFree > 0 && (
                     <p className="promo-line tabular">
                       {remainingFree} free early copies left · code <strong>EARLYBIRD</strong>
                     </p>
