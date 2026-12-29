@@ -293,9 +293,9 @@ export default function App() {
                 </div>
                 <ul className="price-items">
                   <li>Charge limits (60%–100%) &amp; Top-Up once</li>
-                  <li>Live power flow, ETA &amp; session graphs</li>
-                  <li>Menu bar stats, scroll gesture &amp; shortcuts</li>
-                  <li>History charts, Insights &amp; CSV backup</li>
+                  <li>Live power flow, history &amp; session graphs</li>
+                  <li>Menu bar % &amp; temp, plus Open Glide shortcut</li>
+                  <li>Smart alerts &amp; CSV/JSON backup</li>
                 </ul>
                 <div className="price-action">
                   <a href={RELEASE_DMG_URL} className="cta-pill outline">
@@ -312,9 +312,9 @@ export default function App() {
                 </div>
                 <ul className="price-items">
                   <li>Everything in Free · 7-day free trial</li>
-                  <li>Sailing Mode with custom hysteresis</li>
-                  <li>Heat Protection &amp; Smart Charging lead time</li>
-                  <li>5 renameable custom profiles</li>
+                  <li>Sailing Mode, Heat Protection &amp; Smart Charging</li>
+                  <li>5 renameable profiles &amp; custom shortcuts</li>
+                  <li>Menu bar watts, ETA, scroll ±5% &amp; icons</li>
                   <li>Force Discharge, Calibration &amp; MagSafe LED</li>
                 </ul>
                 <div className="price-action">

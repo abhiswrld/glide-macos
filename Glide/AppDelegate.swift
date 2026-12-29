@@ -359,10 +359,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         guard let button = statusItem?.button else { return }
 
         let iconStyle = UserDefaults.standard.string(forKey: "menuBarIcon") ?? "standard"
+        let isPro = LicenseManager.shared.isPro
         let showTemp = UserDefaults.standard.bool(forKey: "showTempInMenuBar")
         let showPercent = UserDefaults.standard.bool(forKey: "showPercentInMenuBar")
-        let showWatts = UserDefaults.standard.bool(forKey: "showWattsInMenuBar")
-        let showETA = UserDefaults.standard.bool(forKey: "showETAInMenuBar")
+        let showWatts = isPro && UserDefaults.standard.bool(forKey: "showWattsInMenuBar")
+        let showETA = isPro && UserDefaults.standard.bool(forKey: "showETAInMenuBar")
         let tempUnit = UserDefaults.standard.string(forKey: "temperatureUnit") ?? "C"
 
         // Set icon based on style
@@ -695,6 +696,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func setupShortcuts() {
         ShortcutManager.shared.onAction = { [weak self] action in
             guard let self else { return }
+            if action.isProOnly && !LicenseManager.shared.isPro { return }
             switch action {
             case .toggleTopUp:
                 self.quickToggleTopUp()
@@ -733,6 +735,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             let buttonRect = window.convertToScreen(button.convert(button.bounds, to: nil))
             guard buttonRect.contains(NSEvent.mouseLocation) else { return }
             Task { @MainActor in
+                guard LicenseManager.shared.isPro else { return }
                 self.handleMenuBarScroll(deltaY: event.scrollingDeltaY, hasPrecise: event.hasPreciseScrollingDeltas)
             }
         }
@@ -806,6 +809,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     
     func popoverWillShow(_ notification: Notification) {
         model.setUIVisibility(true)
+        LicenseManager.shared.refreshTrialIfActive()
         eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             if let popover = self?.popover, popover.isShown {
                 popover.performClose(nil)

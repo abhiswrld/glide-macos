@@ -670,25 +670,29 @@ final class BatteryModel: ObservableObject {
     }
 
     private func manageMagSafeLED() {
-        let defaults = UserDefaults.standard
-        let storedMode = defaults.string(forKey: "magsafeLEDMode")
-        let mode = storedMode ?? (defaults.bool(forKey: "magsafeLEDControlEnabled") ? "holdGreen" : "system")
-
         let targetColor: Int
-        switch mode {
-        case "off":
-            targetColor = 3 // off
-        case "holdGreen":
-            let primaryRaw = defaults.integer(forKey: "primaryChargeLimit")
-            let primaryLimit = primaryRaw == 0 ? 80 : primaryRaw
-            let isHolding = (snapshot?.isPluggedIn == true) && (snapshot?.percent ?? 0) >= primaryLimit && primaryLimit < 100
-            if defaults.bool(forKey: "isForceDischarging") || defaults.bool(forKey: "isSailing") || isHolding {
-                targetColor = 1 // green
-            } else {
+        if !LicenseManager.shared.isPro {
+            targetColor = 0 // system default for Free tier
+        } else {
+            let defaults = UserDefaults.standard
+            let storedMode = defaults.string(forKey: "magsafeLEDMode")
+            let mode = storedMode ?? (defaults.bool(forKey: "magsafeLEDControlEnabled") ? "holdGreen" : "system")
+
+            switch mode {
+            case "off":
+                targetColor = 3 // off
+            case "holdGreen":
+                let primaryRaw = defaults.integer(forKey: "primaryChargeLimit")
+                let primaryLimit = primaryRaw == 0 ? 80 : primaryRaw
+                let isHolding = (snapshot?.isPluggedIn == true) && (snapshot?.percent ?? 0) >= primaryLimit && primaryLimit < 100
+                if defaults.bool(forKey: "isForceDischarging") || defaults.bool(forKey: "isSailing") || isHolding {
+                    targetColor = 1 // green
+                } else {
+                    targetColor = 0 // system default
+                }
+            default:
                 targetColor = 0 // system default
             }
-        default:
-            targetColor = 0 // system default
         }
 
         if targetColor != lastSetLEDColor {

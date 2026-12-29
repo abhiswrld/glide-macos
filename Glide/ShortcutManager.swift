@@ -29,7 +29,7 @@ enum GlideShortcutAction: String, CaseIterable, Identifiable {
     }
 
     var isProOnly: Bool {
-        self == .toggleForceDischarge
+        self != .openPopover
     }
 
     var hotKeyID: UInt32 {

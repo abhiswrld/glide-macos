@@ -627,7 +627,7 @@ struct OnboardingView: View {
                         .frame(maxWidth: 330)
                 }
 
-                Link("Get a license — $5 once ↗", destination: URL(string: "https://glide-macos.vercel.app/#pricing")!)
+                Link("Get a license — $10 once ↗", destination: URL(string: "https://glide-macos.vercel.app/#pricing")!)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
             }

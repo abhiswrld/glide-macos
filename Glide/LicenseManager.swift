@@ -93,6 +93,21 @@ final class LicenseManager: ObservableObject {
         saveTrialStart(Date())
         self.status = .trial(daysLeft: 7)
     }
+
+    /// Re-evaluates trial countdown / expiration while app stays running (e.g. when popover opens).
+    func refreshTrialIfActive() {
+        guard loadKeyFromKeychain() == nil, let trialStart = loadTrialStart() else { return }
+        let elapsed = Date().timeIntervalSince(trialStart)
+        if elapsed < trialDuration {
+            let remaining = max(1, Int(ceil((trialDuration - elapsed) / 86400)))
+            if status != .trial(daysLeft: remaining) {
+                status = .trial(daysLeft: remaining)
+            }
+        } else if case .trial = status {
+            status = .unverified
+            disableProFeatures()
+        }
+    }
     
     private func formEncoded(_ value: String) -> String {
         var allowed = CharacterSet.urlQueryAllowed

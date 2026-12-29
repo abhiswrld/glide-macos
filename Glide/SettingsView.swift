@@ -156,7 +156,7 @@ struct SettingsView: View {
 
                 settingsDivider
 
-                settingsToggleRow(
+                proToggleRow(
                     icon: "bolt.fill",
                     iconColor: GlideTheme.teal,
                     label: "Show Watts in Menu Bar",
@@ -165,7 +165,7 @@ struct SettingsView: View {
 
                 settingsDivider
 
-                settingsToggleRow(
+                proToggleRow(
                     icon: "timer",
                     iconColor: GlideTheme.blue,
                     label: "Show ETA to Limit",
@@ -174,7 +174,7 @@ struct SettingsView: View {
 
                 settingsDivider
 
-                settingsToggleRow(
+                proToggleRow(
                     icon: "arrow.up.and.down.circle",
                     iconColor: GlideTheme.signalGreen,
                     label: "Scroll Icon for Limit (±5%)",
@@ -194,7 +194,11 @@ struct SettingsView: View {
                 sectionHeader("Shortcuts")
                 Spacer()
                 Button("Defaults") {
-                    shortcutManager.enableDefaults()
+                    for action in GlideShortcutAction.allCases {
+                        if !action.isProOnly || licenseManager.isPro {
+                            shortcutManager.setCombo(action.defaultCombo, for: action)
+                        }
+                    }
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(GlideTheme.blue)
@@ -465,12 +469,17 @@ struct SettingsView: View {
                     Text("MagSafe")
                         .font(.subheadline)
                         .lineLimit(1)
+                    if !licenseManager.isPro {
+                        proBadge
+                    }
                     Spacer()
                     textPillPicker(
                         options: [("Auto", "system"), ("Hold", "holdGreen"), ("Off", "off")],
                         selection: $magsafeLEDMode
                     )
+                    .disabled(!licenseManager.isPro)
                     .onChange(of: magsafeLEDMode) { _, newValue in
+                        guard licenseManager.isPro else { return }
                         if newValue == "system" {
                             daemon.setMagSafeLED(0)
                         } else if newValue == "off" {
@@ -479,6 +488,7 @@ struct SettingsView: View {
                     }
                 }
                 .padding(.vertical, 6)
+                .opacity(licenseManager.isPro ? 1.0 : 0.6)
             }
             .glassCard()
         }
@@ -1346,6 +1356,37 @@ struct SettingsView: View {
             .frame(width: 28, height: 28)
             .background(color.opacity(0.12))
             .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+
+    private var proBadge: some View {
+        Text("PRO")
+            .font(.system(size: 8, weight: .bold))
+            .foregroundStyle(GlideTheme.pink)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .background(GlideTheme.pink.opacity(0.15))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+    }
+
+    private func proToggleRow(icon: String, iconColor: Color, label: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 12) {
+            settingsIcon(icon, color: iconColor)
+            Text(label)
+                .font(.subheadline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+            if !licenseManager.isPro {
+                proBadge
+            }
+            Spacer()
+            Toggle("", isOn: isOn)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+                .disabled(!licenseManager.isPro)
+        }
+        .padding(.vertical, 6)
+        .opacity(licenseManager.isPro ? 1.0 : 0.6)
     }
 
     private func settingsToggleRow(icon: String, iconColor: Color, label: String, isOn: Binding<Bool>) -> some View {
