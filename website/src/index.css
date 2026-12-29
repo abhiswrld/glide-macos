@@ -1545,15 +1545,43 @@ em {
 
 .promo-line {
   position: absolute;
-  top: calc(100% + 12px);
+  top: calc(100% + 14px);
   left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   white-space: nowrap;
   font-size: 0.84rem;
   color: var(--ink-muted);
 }
 
-.promo-line strong {
+.promo-code-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px dashed rgba(245, 245, 243, 0.28);
+  background: rgba(255, 255, 255, 0.05);
   color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.promo-code-box:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(245, 245, 243, 0.5);
+}
+
+.promo-code-box.copied {
+  background: rgba(95, 211, 141, 0.14);
+  border-style: solid;
+  border-color: rgba(95, 211, 141, 0.45);
+  color: #5fd38d;
 }
 
 /* =========================================

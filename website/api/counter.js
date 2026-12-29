@@ -16,7 +16,7 @@ export default async function handler(req, res) {
   // If the API key isn't set yet (e.g. local dev before you add it to Vercel),
   // return null so the UI never flashes a fake placeholder count.
   if (!apiKey) {
-    return res.status(200).json({ count: null, remaining: null });
+    return res.status(200).json({ count: null, remaining: null, max: null });
   }
 
   try {
@@ -42,7 +42,7 @@ export default async function handler(req, res) {
     if (earlybirdDiscount) {
       const discountId = earlybirdDiscount.id;
       const attributes = earlybirdDiscount.attributes || {};
-      const maxRedemptions = attributes.max_redemptions || 50;
+      const maxRedemptions = attributes.max_redemptions || 25;
       
       // Fetch the actual redemptions for this discount
       let usageCount = 0;
@@ -66,14 +66,14 @@ export default async function handler(req, res) {
 
       const remaining = Math.max(0, maxRedemptions - usageCount);
       
-      return res.status(200).json({ count: usageCount, remaining: remaining });
+      return res.status(200).json({ count: usageCount, remaining: remaining, max: maxRedemptions });
     }
 
     // If we couldn't find the code, return null instead of a fake count
-    return res.status(200).json({ count: null, remaining: null });
+    return res.status(200).json({ count: null, remaining: null, max: null });
 
   } catch (error) {
     console.error("Error fetching LemonSqueezy discounts:", error);
-    return res.status(200).json({ count: null, remaining: null });
+    return res.status(200).json({ count: null, remaining: null, max: null });
   }
 }

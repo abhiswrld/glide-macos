@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion, useScroll, useTransform, useSpring, AnimatePresence } from 'framer-motion'
-import { ArrowUpRight, Plus } from 'lucide-react'
+import { ArrowUpRight, Plus, Copy, Check } from 'lucide-react'
 import InteractivePopover from './components/InteractivePopover'
 import ChargeStory from './components/ChargeStory'
 import {
@@ -88,6 +88,8 @@ const FAQS = [
 
 export default function App() {
   const [remainingFree, setRemainingFree] = useState(null)
+  const [maxFree, setMaxFree] = useState(25)
+  const [copiedCode, setCopiedCode] = useState(false)
   const [activeShowcase, setActiveShowcase] = useState('limit')
   const [openFaq, setOpenFaq] = useState(-1)
 
@@ -114,9 +116,19 @@ export default function App() {
       .then((r) => r.json())
       .then((d) => {
         if (d && typeof d.remaining === 'number') setRemainingFree(d.remaining)
+        if (d && typeof d.max === 'number') setMaxFree(d.max)
+        else if (d && typeof d.count === 'number' && typeof d.remaining === 'number') {
+          setMaxFree(d.count + d.remaining)
+        }
       })
       .catch(() => {})
   }, [])
+
+  const copyEarlybird = () => {
+    navigator.clipboard?.writeText('EARLYBIRD').catch(() => {})
+    setCopiedCode(true)
+    setTimeout(() => setCopiedCode(false), 1600)
+  }
 
   const checkoutUrl = `${CHECKOUT_BASE_URL}${
     remainingFree !== null && remainingFree > 0 ? '?checkout[discount_code]=EARLYBIRD' : ''
@@ -316,9 +328,18 @@ export default function App() {
                     <ArrowUpRight size={15} />
                   </a>
                   {remainingFree !== null && remainingFree > 0 && (
-                    <p className="promo-line tabular">
-                      {remainingFree} free early copies left · code <strong>EARLYBIRD</strong>
-                    </p>
+                    <div className="promo-line tabular">
+                      <span>{remainingFree}/{maxFree} left</span>
+                      <button
+                        type="button"
+                        className={`promo-code-box ${copiedCode ? 'copied' : ''}`}
+                        onClick={copyEarlybird}
+                        title="Click to copy discount code"
+                      >
+                        {copiedCode ? <Check size={12} strokeWidth={2.4} /> : <Copy size={12} strokeWidth={2} />}
+                        <span>{copiedCode ? 'Copied' : 'EARLYBIRD'}</span>
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
